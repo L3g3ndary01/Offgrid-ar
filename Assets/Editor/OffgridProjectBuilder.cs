@@ -122,6 +122,49 @@ namespace Offgrid.EditorTools
             EditorUtility.DisplayDialog("OFFGRID AR", "Marker print sheet written to " + path + ".\n\nOpen it in a browser and print at 100% scale. The marker must measure 20 x 20 cm.", "OK");
         }
 
+        // ------------------------------------------------------------------ command line (batch mode)
+
+        /// <summary>
+        /// Command-line build for the ARM64 APK. Runs the project setup first, then builds
+        /// Builds/Android/OFFGRID_AR.apk. Exits with code 0 on success and 1 on failure.
+        /// Example:
+        /// Unity -batchmode -quit -projectPath . -executeMethod Offgrid.EditorTools.OffgridProjectBuilder.BuildAndroidFromCli
+        /// </summary>
+        public static void BuildAndroidFromCli()
+        {
+            int exitCode = 0;
+            try
+            {
+                exitCode = BuildAndroidInternal(false, false) ? 0 : 1;
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                exitCode = 1;
+            }
+            if (Application.isBatchMode) EditorApplication.Exit(exitCode);
+        }
+
+        /// <summary>
+        /// Command-line project setup only (database, marker, scene, player settings, XR loaders, build settings).
+        /// Example:
+        /// Unity -batchmode -quit -projectPath . -executeMethod Offgrid.EditorTools.OffgridProjectBuilder.RunSetupFromCli
+        /// </summary>
+        public static void RunSetupFromCli()
+        {
+            int exitCode = 0;
+            try
+            {
+                RunSetup(false);
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                exitCode = 1;
+            }
+            if (Application.isBatchMode) EditorApplication.Exit(exitCode);
+        }
+
         // ------------------------------------------------------------------ setup
 
         public static void RunSetup(bool interactive)
@@ -438,6 +481,11 @@ namespace Offgrid.EditorTools
 
         private static void BuildAndroid(bool appBundle)
         {
+            BuildAndroidInternal(appBundle, true);
+        }
+
+        private static bool BuildAndroidInternal(bool appBundle, bool showDialog)
+        {
             RunSetup(false);
             PlayerSettings.Android.buildAppBundle = appBundle;
             string folder = "Builds/Android";
@@ -453,14 +501,26 @@ namespace Offgrid.EditorTools
             };
             BuildReport report = BuildPipeline.BuildPlayer(options);
             string result = report != null && report.summary != null ? report.summary.result.ToString() : "Unknown";
+            bool ok = report != null && report.summary != null && report.summary.result == BuildResult.Succeeded && File.Exists(path);
             string details = "";
             if (report != null && report.summary != null)
             {
                 details = "\nErrors: " + report.summary.totalErrors + "   Warnings: " + report.summary.totalWarnings + "\nSize: " + (report.summary.totalSize / (1024UL * 1024UL)) + " MB";
             }
-            EditorUtility.DisplayDialog("OFFGRID AR - Android build",
-                "Build result: " + result + "\nOutput: " + path + details + "\n\nInstall the APK on an ARCore-supported Android phone (ARM64).",
-                "OK");
+            string message = "Build result: " + result + "\nOutput: " + path + details + "\n\nInstall the APK on an ARCore-supported Android phone (ARM64).";
+            if (showDialog)
+            {
+                EditorUtility.DisplayDialog("OFFGRID AR - Android build", message, "OK");
+            }
+            else if (ok)
+            {
+                Debug.Log("OFFGRID AR - Android build: " + message);
+            }
+            else
+            {
+                Debug.LogError("OFFGRID AR - Android build: " + message);
+            }
+            return ok;
         }
     }
 }

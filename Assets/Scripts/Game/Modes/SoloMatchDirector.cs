@@ -41,8 +41,9 @@ namespace Offgrid.Game
     }
 
     /// <summary>
-    /// Runs every single-player mode offline: Training, Survival, Elimination, Missions and Drone Survival.
-    /// Handles waves, enemy spawning, objectives, score, player death and the final reward claim.
+    /// Runs every single-player mode offline: Training, Survival, Elimination, Missions, Drone Survival and
+    /// Solo Zombie Horde (endless zombie levels). Handles waves, enemy spawning, objectives, score, player death
+    /// and the final reward claim.
     /// </summary>
     public sealed class SoloMatchDirector : MonoBehaviour
     {
@@ -51,6 +52,10 @@ namespace Offgrid.Game
         public const float CountdownSeconds = 3.2f;
         public const int TrainingBatchSize = 3;
         public const int MaxConcurrentEnemies = 9;
+        /// <summary>Solo Zombie Horde: zombies alive at the same time for one player.</summary>
+        public const int HordeMaxConcurrentEnemies = 12;
+        /// <summary>Solo Zombie Horde: seconds between zombie spawns inside a level.</summary>
+        public const float HordeSpawnInterval = 0.3f;
 
         public SoloMatchState State { get; private set; }
         public SoloMatchSetup Setup { get; private set; }
@@ -108,6 +113,8 @@ namespace Offgrid.Game
                         return "Eliminate all drones  |  Wave " + Wave + " / " + EliminationWaveCount + "  |  Drones " + RemainingEnemies;
                     case GameMode.DroneSurvival:
                         return "Survive the swarm  |  Wave " + Wave + "  |  Drones " + RemainingEnemies;
+                    case GameMode.SoloZombieHorde:
+                        return "ZOMBIE HORDE  |  LEVEL " + Mathf.Max(1, Wave) + "  |  Zombies left " + RemainingEnemies;
                     case GameMode.Missions:
                         if (Mission == null) return "";
                         string text = Mission.ProgressText;
@@ -262,11 +269,12 @@ namespace Offgrid.Game
 
             if (WaveInProgress)
             {
-                if (_spawnQueue.Count > 0 && _app.Enemies.AliveCount < MaxConcurrentEnemies)
+                int maxConcurrent = Setup.Mode == GameMode.SoloZombieHorde ? HordeMaxConcurrentEnemies : MaxConcurrentEnemies;
+                if (_spawnQueue.Count > 0 && _app.Enemies.AliveCount < maxConcurrent)
                 {
                     _spawnTimer -= dt;
                     int guard = 0;
-                    while (_spawnTimer <= 0f && _spawnQueue.Count > 0 && _app.Enemies.AliveCount < MaxConcurrentEnemies && guard < 4)
+                    while (_spawnTimer <= 0f && _spawnQueue.Count > 0 && _app.Enemies.AliveCount < maxConcurrent && guard < 4)
                     {
                         SpawnNext();
                         _spawnTimer += _spawnInterval;
@@ -301,10 +309,11 @@ namespace Offgrid.Game
             _spawnQueue.Clear();
             BuildQueue(waveNumber);
             WaveInProgress = true;
-            _spawnTimer = 0.35f;
-            _spawnInterval = Setup.Mode == GameMode.DroneSurvival ? 0.4f : 0.55f;
+            bool horde = Setup.Mode == GameMode.SoloZombieHorde;
+            _spawnTimer = horde ? HordeSpawnInterval : 0.35f;
+            _spawnInterval = horde ? HordeSpawnInterval : (Setup.Mode == GameMode.DroneSurvival ? 0.4f : 0.55f);
             if (Setup.Mode == GameMode.Training) Banner("TRAINING", 1.2f);
-            else Banner("WAVE " + waveNumber, 1.4f);
+            else Banner((horde ? "LEVEL " : "WAVE ") + waveNumber, 1.4f);
             if (_app.Audio != null) _app.Audio.Play(SoundId.WaveStart, 0.55f);
         }
 
@@ -352,10 +361,13 @@ namespace Offgrid.Game
             if (def == null) return;
             if (Setup.Mode == GameMode.Missions && Mission != null && Mission.Def.Objective == MissionObjectiveType.EliminateType && type == Mission.Def.TargetEnemyType)
                 _targetsSpawned++;
-            bool rusher = Setup.Mode == GameMode.DroneSurvival && type == EnemyType.ScoutDrone;
+            bool horde = Setup.Mode == GameMode.SoloZombieHorde;
+            // Drone Survival: scout drones rush. Solo Zombie Horde: walkers, runners and brutes rush in melee; spitters stay at range.
+            bool rusher = (Setup.Mode == GameMode.DroneSurvival && type == EnemyType.ScoutDrone)
+                || (horde && CombatMath.IsZombieType(type) && type != EnemyType.ZombieSpitter);
             bool passive = Setup.Mode == GameMode.Training;
             Vector3 pos = PickSpawnPoint(rusher);
-            _app.Enemies.Spawn(def, pos, Wave, Setup.Difficulty, rusher, passive, OnEnemyKilled);
+            _app.Enemies.Spawn(def, pos, Wave, Setup.Difficulty, rusher, passive, OnEnemyKilled, horde);
         }
 
         private Vector3 PickSpawnPoint(bool rusher)
@@ -411,7 +423,7 @@ namespace Offgrid.Game
                 return;
             }
 
-            Banner("WAVE " + Wave + " CLEARED", 1.6f);
+            Banner((Setup.Mode == GameMode.SoloZombieHorde ? "LEVEL " : "WAVE ") + Wave + " CLEARED", 1.6f);
 
             if (Setup.Mode == GameMode.Elimination && Wave >= EliminationWaveCount)
             {
@@ -434,7 +446,7 @@ namespace Offgrid.Game
         {
             if (State != SoloMatchState.Playing) return;
             Deaths++;
-            Finish(false, true, "You were destroyed.");
+            Finish(false, true, Setup.Mode == GameMode.SoloZombieHorde ? "The horde overwhelmed you." : "You were destroyed.");
         }
 
         private void Finish(bool won, bool completed, string reason)

@@ -11,10 +11,22 @@ namespace Offgrid.Core
         /// <summary>Largest number of zombies in one Zombie Horde level. The level size grows to this value and then stays.</summary>
         public const int MaxZombieHordePerWave = 60;
 
-        /// <summary>True for the zombie enemy types used in the endless Zombie Horde co-op mode.</summary>
+        /// <summary>True for the zombie enemy types used by the solo and co-op Zombie Horde modes.</summary>
         public static bool IsZombieType(EnemyType type)
         {
             return type == EnemyType.ZombieWalker || type == EnemyType.ZombieRunner || type == EnemyType.ZombieBrute || type == EnemyType.ZombieSpitter;
+        }
+
+        /// <summary>
+        /// Radius of the sphere used for player shots and the crosshair target label. Drones use their body radius.
+        /// Zombies are tall humanoids and the sphere is centred at torso height, so it must also cover the head and legs.
+        /// </summary>
+        public static float EnemyHitRadius(EnemyDef def)
+        {
+            if (def == null) return 0f;
+            float radius = def.Radius * 1.3f;
+            if (IsZombieType(def.Type)) radius = Math.Max(radius, def.HoverHeight * 0.9f);
+            return radius;
         }
 
         /// <summary>Weapon damage after range falloff. Returns 0 beyond maximum range.</summary>
@@ -160,6 +172,7 @@ namespace Offgrid.Core
                     BuildEliminationWave(wave, list);
                     return list;
                 case GameMode.CoopZombieHorde:
+                case GameMode.SoloZombieHorde:
                     BuildZombieHordeWave(wave, list);
                     return list;
                 case GameMode.DroneSurvival:

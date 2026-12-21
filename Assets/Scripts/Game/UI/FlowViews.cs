@@ -81,11 +81,13 @@ namespace Offgrid.Game
         private RectTransform _content;
         private Text _coinsText;
         private Button _retryBtn;
+        private Button _lobbyBtn;
         private Button _menuBtn;
         private MatchClaimResult _claim;
         private MatchResultInput _input;
         private string _reason = "";
         private bool _flashPlayed;
+        private MpState _shownMpState;
 
         public void Build(GameApp app, UIRoot ui, Transform layer)
         {
@@ -110,6 +112,14 @@ namespace Offgrid.Game
             }, 36, new Color(1f, 0.75f, 0.4f, 1f));
             UIKit.BottomRight(ViewKit.RectOf(_retryBtn), 440f, 44f, 400f, 96f);
 
+            _lobbyBtn = UIKit.Button(root, "Lobby", "RETURN TO LOBBY", UIKit.Orange, Color.white, delegate
+            {
+                app.PlayUiSound(SoundId.UiConfirm, 0.6f);
+                app.RequestReturnToLobby();
+            }, 34, new Color(1f, 0.75f, 0.4f, 1f));
+            UIKit.BottomRight(ViewKit.RectOf(_lobbyBtn), 440f, 44f, 460f, 96f);
+            _lobbyBtn.gameObject.SetActive(false);
+
             _menuBtn = UIKit.Button(root, "Menu", "MAIN MENU", UIKit.Blue, Color.white, delegate
             {
                 app.PlayUiSound(SoundId.UiBack, 0.6f);
@@ -129,6 +139,7 @@ namespace Offgrid.Game
         public override void Show()
         {
             base.Show();
+            _shownMpState = App != null && App.Mp != null ? App.Mp.State : MpState.Offline;
             if (!_flashPlayed && _claim != null && _claim.LevelUps != null && _claim.LevelUps.Count > 0)
             {
                 _flashPlayed = true;
@@ -136,6 +147,16 @@ namespace Offgrid.Game
                 UI.Flash("LEVEL UP!  LEVEL " + last.NewLevel, UIKit.Gold, 2.2f);
                 if (App != null && App.Audio != null) App.Audio.Play(SoundId.LevelUp, 0.85f);
             }
+        }
+
+        /// <summary>Refreshes the buttons when the room state changes (for example, the host closes the room).</summary>
+        public override void Tick(float dt)
+        {
+            if (_input == null || App == null || App.Mp == null) return;
+            MpState state = App.Mp.State;
+            if (state == _shownMpState) return;
+            _shownMpState = state;
+            Refresh();
         }
 
         private static string Signed(int value, bool coins)
@@ -148,8 +169,14 @@ namespace Offgrid.Game
         {
             ViewKit.RefreshCoins(_coinsText, App);
             if (_claim == null || _input == null) return;
-            bool multiplayerResult = App.Mp != null && (App.Mp.State == MpState.PostMatch || App.Mp.State == MpState.InMatch);
+            bool multiplayerResult = GameModeRules.IsMultiplayer(_input.Mode);
             if (_retryBtn != null) _retryBtn.gameObject.SetActive(!multiplayerResult);
+            if (_lobbyBtn != null)
+            {
+                // Return to lobby works while the room is still connected after the match.
+                bool canReturn = multiplayerResult && App.Mp != null && App.Mp.State == MpState.PostMatch;
+                _lobbyBtn.gameObject.SetActive(canReturn);
+            }
 
             bool won = _input.Won;
             string title;
@@ -166,9 +193,10 @@ namespace Offgrid.Game
             UIKit.Clear(_content);
             float y = 0f;
 
-            // Meta line
+            // Meta line. Endless Zombie Horde counts cleared levels instead of waves.
+            string clearedLabel = GameModeRules.IsEndless(_input.Mode) ? "  |  Levels " : "  |  Waves ";
             string meta = UIKit.ModeName(_input.Mode) + "  |  " + CombatMath.DifficultyName(_input.Difficulty) + "  |  Eliminations " + _input.Eliminations + "  |  Deaths " + _input.Deaths
-                + "  |  Waves " + _input.WavesCleared + "  |  Score " + _input.Score + "  |  Time " + UIKit.Time(_input.DurationSeconds);
+                + clearedLabel + _input.WavesCleared + "  |  Score " + _input.Score + "  |  Time " + UIKit.Time(_input.DurationSeconds);
             Text metaText = UIKit.Label(_content, "Meta", meta, 25, UIKit.Dim, TextAnchor.UpperLeft, FontStyle.Bold);
             UIKit.TopLeft(ViewKit.RectOf(metaText), 0f, y, 1640f, 36f);
             y += 54f;

@@ -484,6 +484,7 @@ namespace UnityEngine
         public static bool isMobilePlatform { get { return false; } }
         public static bool isEditor { get { return true; } }
         public static bool isPlaying { get { return true; } }
+        public static bool isBatchMode { get { return false; } }
         public static RuntimePlatform platform { get { return RuntimePlatform.LinuxEditor; } }
         public static void Quit() { }
     }

@@ -58,7 +58,9 @@ namespace Offgrid.Core
         CoopMission = 8,
         CaptureTheZone = 9,
         /// <summary>Co-op, up to 4 players, endless levels of zombies. Each level is harder than the last.</summary>
-        CoopZombieHorde = 10
+        CoopZombieHorde = 10,
+        /// <summary>Solo, one player, endless levels of zombies. Uses the same zombie types, level builder and scaling as CoopZombieHorde.</summary>
+        SoloZombieHorde = 11
     }
 
     public enum CaseRarity

@@ -737,7 +737,7 @@ namespace Offgrid.Game
                 barImg.sprite = UIKit.BoxSprite(accent, 4);
                 barImg.raycastTarget = false;
                 string team = teamMode ? (p.Team == 1 ? "[BRAVO] " : "[ALPHA] ") : "";
-                string title = (i + 1) + ".  " + team + (p.Name ?? "Operator") + (isSelf ? "  (YOU)" : "") + (isHost ? "  - HOST" : "");
+                string title = (i + 1) + ".  " + team + (p.Name ?? "Operator") + (isSelf ? "  (YOU)" : "") + (isHost ? "  - HOST" : "") + (p.Connected ? "" : "  - RECONNECTING");
                 Text nameText = UIKit.Label(row.transform, "Name", title, 25, UIKit.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
                 UIKit.LeftCenter(ViewKit.RectOf(nameText), 30f, 0f, 490f, 36f);
                 Text readyText = UIKit.Label(row.transform, "Ready", p.Ready ? "READY" : "NOT READY", 22, p.Ready ? UIKit.Green : UIKit.Muted, TextAnchor.MiddleRight, FontStyle.Bold);

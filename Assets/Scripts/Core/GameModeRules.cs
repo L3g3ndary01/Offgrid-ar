@@ -39,13 +39,13 @@ namespace Offgrid.Core
             return IsMultiplayer(mode) ? MaxCoopPlayers : 1;
         }
 
-        /// <summary>Endless mode: the levels go on with no final level, and each level is harder than the last.</summary>
+        /// <summary>Endless mode: the levels go on with no final level, and each level is harder than the last. True for the solo and the co-op Zombie Horde.</summary>
         public static bool IsEndless(GameMode mode)
         {
-            return mode == GameMode.CoopZombieHorde;
+            return mode == GameMode.CoopZombieHorde || mode == GameMode.SoloZombieHorde;
         }
 
-        /// <summary>True when the match counts down from RoundSeconds. Co-op survival and Zombie Horde have no time limit.</summary>
+        /// <summary>True when the match counts down from RoundSeconds. Co-op survival and both Zombie Horde modes have no time limit.</summary>
         public static bool HasRoundTimer(GameMode mode)
         {
             return mode == GameMode.TeamDeathmatch || mode == GameMode.FreeForAll || mode == GameMode.CaptureTheZone || mode == GameMode.CoopMission;

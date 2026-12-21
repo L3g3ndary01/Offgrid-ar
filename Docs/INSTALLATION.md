@@ -66,6 +66,20 @@ Touch controls on phones: drag on the 3D view to look, hold the round **FIRE** b
 5. Install the APK: `adb install -r Builds/Android/OFFGRID_AR.apk`, or copy it to the phone and open it (allow "install unknown apps").
 6. On first start, grant the **Camera** permission. If ARCore is missing, the phone asks to install **Google Play Services for AR**.
 
+### Build the APK from the command line (Unity CLI)
+
+You can build the APK without opening the Editor window. You need Unity 6000.3 with **Android Build Support** (SDK, NDK, OpenJDK), a signed-in Unity license, and internet access on the first run for packages.
+
+* **Windows:** run `Tools\BuildAndroidCli.bat` (double-click or from a terminal). If Unity is not in the default Unity Hub folder, set the path first: `set UNITY=C:\Program Files\Unity\Hub\Editor\6000.3.0f1\Editor\Unity.exe`.
+* **macOS / Linux:** run `bash Tools/BuildAndroidCli.sh`. If Unity is in another place, set `UNITY=/path/to/Unity` first.
+* **Or run Unity directly** from the project folder:
+
+```bash
+"<UNITY_PATH>" -batchmode -quit -projectPath . -executeMethod Offgrid.EditorTools.OffgridProjectBuilder.BuildAndroidFromCli -logFile Builds/Android/build.log
+```
+
+The command runs the project setup first (database, marker, scene, player settings, XR loaders), then builds `Builds/Android/OFFGRID_AR.apk`. Exit code 0 means the APK is ready. Exit code 1 means the build failed; the errors are at the end of `Builds/Android/build.log` (look for lines with `error`). The first build downloads packages and compiles IL2CPP code, so it takes several minutes.
+
 Settings applied by the Builder for Android:
 * Scripting backend: IL2CPP | Target architecture: ARM64 only
 * Minimum API level: 26 (Android 8.0) | Target API: automatic (highest installed)
@@ -93,7 +107,7 @@ dotnet run --project Tools/CoreTests/CoreTests.csproj -c Release
 dotnet build Tools/CompileCheck/CompileCheck.csproj -c Release
 ```
 Expected:
-* Core tests: `Checks passed: 1469, failed: 0`
+* Core tests: `Checks passed: 1583, failed: 0`
 * Compile check: `Build succeeded`, exit code 0.
 
 `Tools/CompileCheck/Stubs` contains stubs that mimic the APIs of Unity 6, AR Foundation 6.3, Netcode 2.7, Transport 2.7 and UnityEditor. This check catches C# errors without Unity, but it is **not** a substitute for compiling in Unity.

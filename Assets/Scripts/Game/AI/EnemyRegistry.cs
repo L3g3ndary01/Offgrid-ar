@@ -38,13 +38,27 @@ namespace Offgrid.Game
             Root = rootGo.transform;
         }
 
-        public EnemyController Spawn(EnemyDef def, Vector3 worldPos, int wave, int difficulty, bool rusher, bool passive, Action<EnemyController, DamageInfo> onKilled)
+        /// <summary>
+        /// Spawns (or reuses from the pool) one enemy. Normal modes scale enemies per wave with the standard curve.
+        /// When hordeScaling is true, the endless Zombie Horde scaling is used instead (health and damage have no cap).
+        /// </summary>
+        public EnemyController Spawn(EnemyDef def, Vector3 worldPos, int wave, int difficulty, bool rusher, bool passive, Action<EnemyController, DamageInfo> onKilled, bool hordeScaling = false)
         {
             if (def == null || _app == null) return null;
             var config = _app.Catalog.Config;
-            float maxHealth = CombatMath.ScaledEnemyHealth(def, wave, difficulty, config);
-            float attackDamage = CombatMath.ScaledEnemyDamage(def, wave, difficulty, config);
-            float moveSpeed = CombatMath.ScaledEnemySpeed(def, wave);
+            float maxHealth, attackDamage, moveSpeed;
+            if (hordeScaling)
+            {
+                maxHealth = CombatMath.HordeScaledHealth(def, wave, difficulty, config);
+                attackDamage = CombatMath.HordeScaledDamage(def, wave, difficulty, config);
+                moveSpeed = CombatMath.HordeScaledSpeed(def, wave);
+            }
+            else
+            {
+                maxHealth = CombatMath.ScaledEnemyHealth(def, wave, difficulty, config);
+                attackDamage = CombatMath.ScaledEnemyDamage(def, wave, difficulty, config);
+                moveSpeed = CombatMath.ScaledEnemySpeed(def, wave);
+            }
 
             EnemyController enemy = null;
             Stack<EnemyController> stack;
@@ -61,7 +75,7 @@ namespace Offgrid.Game
                 var go = new GameObject("Enemy_" + def.Id);
                 go.transform.SetParent(Root, false);
                 var sphere = go.AddComponent<SphereCollider>();
-                sphere.radius = Mathf.Max(0.34f, def.Radius * 1.3f);
+                sphere.radius = Mathf.Max(0.34f, CombatMath.EnemyHitRadius(def));
                 sphere.center = Vector3.zero;
                 GameObject model = ProceduralModels.BuildEnemy(def, go.transform);
                 var damageable = go.AddComponent<Damageable>();

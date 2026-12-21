@@ -72,7 +72,7 @@ namespace Offgrid.Core
         public static bool IsSurvivalMode(GameMode mode)
         {
             return mode == GameMode.Survival || mode == GameMode.DroneSurvival || mode == GameMode.CoopZombieSurvival
-                || mode == GameMode.CoopZombieHorde;
+                || mode == GameMode.CoopZombieHorde || mode == GameMode.SoloZombieHorde;
         }
 
         public static string MatchRewardEventId(string matchId)

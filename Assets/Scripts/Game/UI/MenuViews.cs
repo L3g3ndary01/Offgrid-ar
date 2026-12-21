@@ -72,6 +72,7 @@ namespace Offgrid.Game
                 case GameMode.Elimination: return "Five set waves.\nClear them all.";
                 case GameMode.Missions: return "Five objectives.\nBonus coin rewards.";
                 case GameMode.DroneSurvival: return "Rushers and gunships.\nSurvive the swarm.";
+                case GameMode.SoloZombieHorde: return "Endless zombies.\nNo final level.";
             }
             return "";
         }
@@ -90,6 +91,8 @@ namespace Offgrid.Game
                     return "Pick one of five missions. Each mission has its own objective, time limit, waves and bonus coins. Mission difficulty is set by the mission itself.";
                 case GameMode.DroneSurvival:
                     return "Scout drones become low-flying rushers that ram you at close range. Combat, Heavy and Elite drones cover them from behind. Survive as many waves as you can.";
+                case GameMode.SoloZombieHorde:
+                    return "Endless levels of zombies: Walkers, Runners, Spitters and Brutes. Each level adds more zombies, and zombie health and damage rise with no cap. There is no time limit. Clear a level to start the next one. The run ends when you are destroyed. Best level is saved to your profile.";
             }
             return "";
         }
@@ -319,7 +322,7 @@ namespace Offgrid.Game
         private string _missionId = "";
         private int _boundaryPreset;
 
-        private readonly Button[] _modeButtons = new Button[5];
+        private readonly Button[] _modeButtons = new Button[6];
         private readonly Button[] _difficultyButtons = new Button[3];
         private readonly Button[] _sizeButtons = new Button[4];
         private RectTransform _missionContainer;
@@ -328,7 +331,7 @@ namespace Offgrid.Game
         private readonly System.Collections.Generic.List<Button> _missionButtons = new System.Collections.Generic.List<Button>();
         private bool _built;
 
-        private static readonly GameMode[] Modes = { GameMode.Training, GameMode.Survival, GameMode.Elimination, GameMode.Missions, GameMode.DroneSurvival };
+        private static readonly GameMode[] Modes = { GameMode.Training, GameMode.Survival, GameMode.Elimination, GameMode.Missions, GameMode.DroneSurvival, GameMode.SoloZombieHorde };
 
         public void Build(GameApp app, UIRoot ui, Transform layer)
         {
@@ -347,7 +350,7 @@ namespace Offgrid.Game
             {
                 GameMode mode = Modes[i];
                 Button b = UIKit.Button(root, "Mode_" + mode, ViewKit.ModeTagline(mode).Insert(0, UIKit.ModeName(mode) + "\n").Replace("\n", "\n"), UIKit.Panel2, UIKit.Ink, delegate { SelectMode(mode); }, 26, UIKit.Line);
-                UIKit.TopLeft(ViewKit.RectOf(b), 50f + i * 366f, 156f, 346f, 158f);
+                UIKit.TopLeft(ViewKit.RectOf(b), 50f + i * 306f, 156f, 286f, 158f);
                 _modeButtons[i] = b;
                 UiButtonRef reff = UIKit.Ref(b);
                 if (reff != null && reff.Label != null) { reff.Label.fontSize = 25; reff.Label.lineSpacing = 1.05f; }
@@ -363,7 +366,7 @@ namespace Offgrid.Game
                 UIKit.TopLeft(ViewKit.RectOf(b), 52f + i * 216f, 386f, 204f, 64f);
                 _difficultyButtons[i] = b;
             }
-            Text diffNote = UIKit.Label(root, "DiffNote", "Recruit: weaker drones, normal rewards.  Veteran: standard.  Elite: stronger drones, +50% coins and XP.", 21, UIKit.Muted, TextAnchor.MiddleLeft);
+            Text diffNote = UIKit.Label(root, "DiffNote", "Recruit: weaker enemies, normal rewards.  Veteran: standard.  Elite: stronger enemies, +50% coins and XP.", 21, UIKit.Muted, TextAnchor.MiddleLeft);
             UIKit.TopLeft(ViewKit.RectOf(diffNote), 716f, 394f, 1100f, 32f);
 
             // Boundary size
@@ -547,9 +550,14 @@ namespace Offgrid.Game
                 BuildModeInfo();
                 float width, depth;
                 SoloMatchSetup.PresetSize(_boundaryPreset, App.Save.Settings, out width, out depth);
-                string rewards = _mode == GameMode.Training
-                    ? "Rewards: up to " + App.Catalog.Config.TrainingMaxPaidEliminations * App.Catalog.Config.TrainingXpPerElimination + " XP. No coins, no case."
-                    : "Rewards: " + App.Catalog.Config.MatchCompleteCoins + " coins + " + App.Catalog.Config.MatchWinCoins + " win bonus, " + App.Catalog.Config.BotEliminationCoins + " per drone, " + App.Catalog.Config.WaveSurvivedCoins + " per wave, and a Standard Case on completion.";
+                EconomyConfig cfg = App.Catalog.Config;
+                string rewards;
+                if (_mode == GameMode.Training)
+                    rewards = "Rewards: up to " + cfg.TrainingMaxPaidEliminations * cfg.TrainingXpPerElimination + " XP. No coins, no case.";
+                else if (_mode == GameMode.SoloZombieHorde)
+                    rewards = "Rewards: " + cfg.MatchCompleteCoins + " coins on completion, " + cfg.BotEliminationCoins + " per zombie, " + cfg.WaveSurvivedCoins + " per level, and a Standard Case on completion. No win bonus. Best level is saved to your profile.";
+                else
+                    rewards = "Rewards: " + cfg.MatchCompleteCoins + " coins + " + cfg.MatchWinCoins + " win bonus, " + cfg.BotEliminationCoins + " per drone, " + cfg.WaveSurvivedCoins + " per wave, and a Standard Case on completion.";
                 _summaryText.text = UIKit.ModeName(_mode) + "  |  " + ViewKit.DifficultyName(_difficulty) + "  |  " + width.ToString("0.0") + " x " + depth.ToString("0.0") + " m\n" + rewards;
             }
         }
@@ -571,7 +579,9 @@ namespace Offgrid.Game
             float hpMul = CombatMath.DifficultyHealthMultiplier(App.Catalog.Config, preset);
             float dmgMul = CombatMath.DifficultyDamageMultiplier(App.Catalog.Config, preset);
             stats += "Enemy health x" + hpMul.ToString("0.00") + "   Enemy damage x" + dmgMul.ToString("0.00") + "   Coin and XP rewards x" + coin.ToString("0.00") + "\n";
-            stats += "Drones: Scout (fast, light), Combat (burst fire), Heavy (slow, armoured, no strafing), Elite (fast bursts, high health).";
+            stats += _mode == GameMode.SoloZombieHorde
+                ? "Zombies: Walker (melee, from level 1), Runner (fast melee, level 2), Spitter (ranged, level 3), Brute (tough melee, level 5). Same levels and scaling as co-op Zombie Horde. Up to " + SoloMatchDirector.HordeMaxConcurrentEnemies + " zombies are alive at once (level cap " + CombatMath.MaxZombieHordePerWave + ")."
+                : "Drones: Scout (fast, light), Combat (burst fire), Heavy (slow, armoured, no strafing), Elite (fast bursts, high health).";
             Text statsText = UIKit.Label(info.transform, "Stats", stats, 23, UIKit.Dim, TextAnchor.UpperLeft, FontStyle.Normal, true);
             UIKit.BottomLeft(ViewKit.RectOf(statsText), 32f, 24f, 1740f, 128f);
         }
