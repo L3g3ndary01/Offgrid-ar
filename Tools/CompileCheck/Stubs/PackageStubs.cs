@@ -515,6 +515,7 @@ namespace UnityEditor
         public static bool isCompiling { get { return false; } }
         public static event Action delayCall;
         public static void ExecuteMenuItem(string menuItemPath) { }
+        public static void Exit(int returnValue) { }
     }
 
     [AttributeUsage(AttributeTargets.Method)]

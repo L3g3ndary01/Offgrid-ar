@@ -66,13 +66,13 @@ namespace Offgrid.Core
     {
         public static bool IsMultiplayerMode(GameMode mode)
         {
-            return mode == GameMode.TeamDeathmatch || mode == GameMode.FreeForAll || mode == GameMode.CoopZombieSurvival
-                || mode == GameMode.CoopMission || mode == GameMode.CaptureTheZone;
+            return GameModeRules.IsMultiplayer(mode);
         }
 
         public static bool IsSurvivalMode(GameMode mode)
         {
-            return mode == GameMode.Survival || mode == GameMode.DroneSurvival || mode == GameMode.CoopZombieSurvival;
+            return mode == GameMode.Survival || mode == GameMode.DroneSurvival || mode == GameMode.CoopZombieSurvival
+                || mode == GameMode.CoopZombieHorde || mode == GameMode.SoloZombieHorde;
         }
 
         public static string MatchRewardEventId(string matchId)

@@ -314,7 +314,7 @@ namespace Offgrid.Game
                 {
                     if (_app.Mp.LocalCombatActive)
                     {
-                        // PvP modes: hostile player under the crosshair. Co-op modes: enemy drone under the crosshair.
+                        // PvP modes: hostile player under the crosshair. Co-op modes: enemy drone or zombie under the crosshair.
                         string name = _app.Mp.AimedPlayerName(_app.Rig.AimOrigin, _app.Rig.AimDirection, aimRange);
                         if (string.IsNullOrEmpty(name)) name = _app.Mp.AimedDroneName(_app.Rig.AimOrigin, _app.Rig.AimDirection, aimRange);
                         if (!string.IsNullOrEmpty(name)) targetName = name;

@@ -39,7 +39,7 @@ namespace Offgrid.Game
     /// <summary>
     /// LAN multiplayer session: hosting, discovery, manual join, lobby, shared AR alignment and the
     /// host-authoritative match simulation for TDM (4v4), FFA (up to 8), Capture the Zone, Co-op Zombie
-    /// Survival and Co-op Missions. Transport is Unity Transport on port 7777. Discovery is separate.
+    /// Survival, the endless 4-player Zombie Horde mode and Co-op Missions. Transport is Unity Transport on port 7777. Discovery is separate.
     /// </summary>
     public sealed class MultiplayerSession : MonoBehaviour
     {
@@ -55,6 +55,12 @@ namespace Offgrid.Game
         public const float RoundSeconds = 300f;
         public const float RespawnSeconds = 3.5f;
         public const int MaxConcurrentEnemies = 10;
+        /// <summary>Zombie Horde: up to 16 zombies alive at the same time (4 players share the horde).</summary>
+        public const int HordeMaxConcurrentEnemies = 16;
+        /// <summary>Zombie Horde: seconds between zombie spawns inside a level.</summary>
+        public const float HordeSpawnSpacing = 0.3f;
+        /// <summary>Seconds after a mid-match connection loss in which the player can rejoin the same slot.</summary>
+        public const float RejoinWindowSeconds = 45f;
         private const ulong HostClientId = 0UL;
         private const ulong Nobody = ulong.MaxValue;
 
@@ -85,7 +91,7 @@ namespace Offgrid.Game
         private bool _lobbySubscribed;
         private NetPlayer _localNetPlayer;
         private readonly Dictionary<ulong, NetPlayer> _netPlayers = new Dictionary<ulong, NetPlayer>();
-        private readonly Dictionary<ulong, string> _pendingNames = new Dictionary<ulong, string>();
+        private readonly Dictionary<ulong, PendingJoin> _pendingJoins = new Dictionary<ulong, PendingJoin>();
         private readonly Dictionary<ulong, RemotePlayerView> _remoteViews = new Dictionary<ulong, RemotePlayerView>();
         private readonly Dictionary<NetEnemy, NetEnemyView> _enemyViews = new Dictionary<NetEnemy, NetEnemyView>();
         private Transform _viewRoot;
@@ -105,27 +111,34 @@ namespace Offgrid.Game
         private float _lobbyFieldD = Battlefield.DefaultSmallMpSize;
         private bool _postMatch;
 
+        /// <summary>Approved connection that has not spawned its NetPlayer yet. A rejoin entry reclaims a disconnected match slot.</summary>
+        private sealed class PendingJoin
+        {
+            public string Name = "Operator";
+            public string PlayerKey = "";
+            public bool Rejoin;
+            public ulong RejoinSlotId;
+        }
+
         // ---- host match simulation
-        private sealed class SimPlayer
+        // Match state (InMatch, Alive, Health, Score, Kills, Deaths, ...) comes from the Core rules class
+        // HostPlayerMatchState. The fields below are room state and stay across rematches.
+        private sealed class SimPlayer : HostPlayerMatchState
         {
             public ulong ClientId;
             public string Name = "Operator";
+            /// <summary>Profile id (or name when there is no profile id) used to match a reconnecting player to this slot.</summary>
+            public string PlayerKey = "";
+            /// <summary>True while the player is away after a connection loss inside the rejoin window.</summary>
+            public bool Disconnected;
+            /// <summary>Match time (seconds) until which a disconnected player can rejoin this slot.</summary>
+            public float RejoinUntil;
+            /// <summary>Alive state saved at disconnect and restored on rejoin.</summary>
+            public bool AliveBeforeDisconnect;
             public int Team;
             public bool Ready;
             public bool AlignReady;
             public float AlignQuality;
-            public bool InMatch;
-            public float Health = 100f;
-            public float MaxHealth = 100f;
-            public bool Alive = true;
-            public float RespawnAt;
-            public float LastFireAt = -99f;
-            public float LastEquipAt = -99f;
-            public float HealPending;
-            public float HealRate;
-            public int Score;
-            public int Kills;
-            public int Deaths;
             public Vector3 Pos;
             public float Yaw;
             public NetPlayer Net;
@@ -260,22 +273,28 @@ namespace Offgrid.Game
 
         private static bool IsPvpMode(GameMode mode)
         {
-            return mode == GameMode.TeamDeathmatch || mode == GameMode.FreeForAll || mode == GameMode.CaptureTheZone;
+            return GameModeRules.IsPvp(mode);
         }
 
         private static bool IsCoopMode(GameMode mode)
         {
-            return mode == GameMode.CoopZombieSurvival || mode == GameMode.CoopMission;
+            return GameModeRules.IsCoop(mode);
         }
 
         public static bool IsMultiplayerMode(GameMode mode)
         {
-            return IsPvpMode(mode) || IsCoopMode(mode);
+            return GameModeRules.IsMultiplayer(mode);
         }
 
         public static bool UsesTeams(GameMode mode)
         {
-            return mode == GameMode.TeamDeathmatch || mode == GameMode.CaptureTheZone;
+            return GameModeRules.UsesTeams(mode);
+        }
+
+        /// <summary>Room capacity for a mode: 4 players in Zombie Horde (1 host + 3 clients), 8 in the other multiplayer modes.</summary>
+        public static int MaxPlayersForMode(GameMode mode)
+        {
+            return GameModeRules.MaxPlayers(mode);
         }
 
         public static string ModeDisplayName(GameMode mode)
@@ -285,6 +304,7 @@ namespace Offgrid.Game
                 case GameMode.TeamDeathmatch: return "Team Deathmatch (4 v 4)";
                 case GameMode.FreeForAll: return "Free For All";
                 case GameMode.CoopZombieSurvival: return "Zombie / Drone Survival";
+                case GameMode.CoopZombieHorde: return "Zombie Horde (4 players, endless)";
                 case GameMode.CoopMission: return "Cooperative Mission";
                 case GameMode.CaptureTheZone: return "Capture The Zone";
             }
@@ -411,7 +431,7 @@ namespace Offgrid.Game
                 Mode = (int)_lobbyMode,
                 Difficulty = _lobbyDifficulty,
                 Players = _sim.Count,
-                MaxPlayers = MaxPlayers,
+                MaxPlayers = MaxPlayersForMode(_lobbyMode),
                 FieldWidth = _lobbyFieldW,
                 FieldDepth = _lobbyFieldD
             };
@@ -488,7 +508,11 @@ namespace Offgrid.Game
 
         private void FailSession(string error)
         {
-            LastError = error ?? "Connection failed.";
+            if (State == MpState.Failed) return;
+            bool wasInMatch = State == MpState.InMatch;
+            string message = error ?? "Connection failed.";
+            if (wasInMatch) message = "Connection lost. Press RECONNECT within " + Mathf.RoundToInt(RejoinWindowSeconds) + " seconds to rejoin the match with your score and position.";
+            LastError = message;
             _leaving = true;
             StopDiscovery();
             CleanupViews();
@@ -500,10 +524,12 @@ namespace Offgrid.Game
                 try { _nm.Shutdown(); } catch (Exception) { }
             }
             if (_app != null && _app.Weapons != null) _app.Weapons.ShotObserver = null;
+            if (_app != null && _app.PlayerCombat != null && _app.PlayerCombat.ExternalDamageGate != null) _app.PlayerCombat.ExternalDamageGate = null;
             ResetFields();
             State = MpState.Failed;
             StatusMessage = LastError;
             _leaving = false;
+            if (wasInMatch && _app != null) _app.OnDisconnectedFromMatch(message);
             Raise();
         }
 
@@ -514,7 +540,7 @@ namespace Offgrid.Game
             LocalCombatActive = false;
             _localNetPlayer = null;
             _netPlayers.Clear();
-            _pendingNames.Clear();
+            _pendingJoins.Clear();
             _remoteViews.Clear();
             _sim.Clear();
             _simOrder.Clear();
@@ -567,10 +593,10 @@ namespace Offgrid.Game
         {
             response.CreatePlayerObject = false;
             response.Pending = false;
-            if (!IsHost || _matchActive)
+            if (!IsHost)
             {
                 response.Approved = false;
-                response.Reason = "A match is in progress. Try again when the room returns to the lobby.";
+                response.Reason = "This device is not hosting a room.";
                 return;
             }
             JoinRequest join = null;
@@ -587,14 +613,34 @@ namespace Offgrid.Game
                 response.Reason = "Version mismatch. Both devices need the same game version.";
                 return;
             }
-            if (_sim.Count >= MaxPlayers || _netPlayers.Count >= MaxPlayers)
+            string key = PlayerKeyOf(join);
+            if (_matchActive || _postMatch)
+            {
+                // Mid-match rejoin: a player who lost connection can come back into the same slot for a short time.
+                ulong slotId = Nobody;
+                SimPlayer slot = null;
+                if (_matchActive) slot = FindRejoinSlot(key, out slotId);
+                if (slot == null)
+                {
+                    response.Approved = false;
+                    response.Reason = _matchActive ? "A match is in progress. Try again when the room returns to the lobby." : "The match just ended. Try again when the room returns to the lobby.";
+                    return;
+                }
+                response.Approved = true;
+                _pendingJoins[request.ClientNetworkId] = new PendingJoin { Name = slot.Name, PlayerKey = slot.PlayerKey, Rejoin = true, RejoinSlotId = slotId };
+                return;
+            }
+            // _pendingJoins counts clients that were approved but have not spawned their NetPlayer yet.
+            // Without it, several clients joining at the same moment could all pass the cap check (Core rules).
+            string fullReason;
+            if (!HostMatchRules.CanJoin(_lobbyMode, _sim.Count, _pendingJoins.Count, _netPlayers.Count, out fullReason))
             {
                 response.Approved = false;
-                response.Reason = "The room is full (8 players).";
+                response.Reason = fullReason;
                 return;
             }
             response.Approved = true;
-            _pendingNames[request.ClientNetworkId] = SafeName(join.Name);
+            _pendingJoins[request.ClientNetworkId] = new PendingJoin { Name = SafeName(join.Name), PlayerKey = key };
         }
 
         private void OnClientConnected(ulong clientId)
@@ -616,8 +662,8 @@ namespace Offgrid.Game
             if (_leaving) return;
             if (IsHost)
             {
-                _pendingNames.Remove(clientId);
-                RemoveSimPlayer(clientId);
+                _pendingJoins.Remove(clientId);
+                HostHandleConnectionLost(clientId);
             }
             else
             {
@@ -637,6 +683,7 @@ namespace Offgrid.Game
             if (_leaving || IsHost) return;
             if (State == MpState.Connecting) FailSession("Connection refused or timed out. The room may be full or a match is running.");
             else if (State == MpState.InLobby || State == MpState.InMatch) FailSession("Disconnected from the host.");
+            else if (State == MpState.PostMatch) FailSession("The host closed the room.");
         }
 
         private void SpawnNetPlayer(ulong clientId)
@@ -691,11 +738,26 @@ namespace Offgrid.Game
                 SimPlayer sp;
                 if (!_sim.TryGetValue(id, out sp))
                 {
-                    string name;
+                    string name = null;
+                    string key = "";
+                    PendingJoin pending = null;
+                    bool hasPending = id != HostClientId && _pendingJoins.TryGetValue(id, out pending);
+                    if (hasPending) _pendingJoins.Remove(id);
+                    if (hasPending && pending.Rejoin)
+                    {
+                        if (RestoreRejoinSlot(id, pending, np))
+                        {
+                            // Restored into the old slot: same name, team, score, health, position and alignment.
+                            Raise();
+                            return;
+                        }
+                        if (_matchActive) return;
+                    }
                     if (id == HostClientId) name = _localName;
-                    else if (!_pendingNames.TryGetValue(id, out name)) name = "Operator-" + id;
-                    _pendingNames.Remove(id);
-                    sp = new SimPlayer { ClientId = id, Name = SafeName(name) };
+                    else if (hasPending) { name = pending.Name; key = pending.PlayerKey; }
+                    if (string.IsNullOrEmpty(name)) name = "Operator-" + id;
+                    if (string.IsNullOrEmpty(key)) key = "name:" + SafeName(name).ToLowerInvariant();
+                    sp = new SimPlayer { ClientId = id, Name = SafeName(name), PlayerKey = key };
                     _sim[id] = sp;
                     _simOrder.Add(id);
                 }
@@ -710,7 +772,7 @@ namespace Offgrid.Game
                 np.Score.Value = 0;
                 np.Eliminations.Value = 0;
                 np.Deaths.Value = 0;
-                if (!_matchActive && State != MpState.InLobby) State = MpState.InLobby;
+                if (!_matchActive && State != MpState.InLobby && State != MpState.PostMatch) State = MpState.InLobby;
                 BroadcastSnapshot();
             }
             Raise();
@@ -726,7 +788,7 @@ namespace Offgrid.Game
             RemotePlayerView view;
             if (_remoteViews.TryGetValue(id, out view) && view != null) Destroy(view.gameObject);
             _remoteViews.Remove(id);
-            if (IsHost && !_leaving) RemoveSimPlayer(id);
+            if (IsHost && !_leaving) HostHandleConnectionLost(id);
         }
 
         public void RegisterNetEnemy(NetEnemy net)
@@ -816,6 +878,18 @@ namespace Offgrid.Game
             if (IsHost) HostStartMatch();
         }
 
+        /// <summary>
+        /// Asks the room to go back to the lobby after a match so the group can play again. The host moves
+        /// every player back. The connection, READY state and battlefield alignment are kept, so nobody
+        /// needs to host, join or align again.
+        /// </summary>
+        public void RequestReturnToLobby()
+        {
+            if (State != MpState.PostMatch) return;
+            if (IsHost) HostReturnToLobby();
+            else SendRequest("lobby");
+        }
+
         public void RequestLeave()
         {
             Leave();
@@ -839,6 +913,7 @@ namespace Offgrid.Game
                 bool ready = parts.Length > 1 && parts[1] == "1";
                 HostSetAlignment(clientId, quality, ready);
             }
+            else if (request == "lobby") HostReturnToLobby();
         }
 
         private int AutoAssignTeam(SimPlayer sp)
@@ -914,6 +989,116 @@ namespace Offgrid.Game
             BroadcastSnapshot();
         }
 
+        /// <summary>
+        /// Host: a client connection closed. During a match the slot stays open for a short rejoin window
+        /// (same name, team, score, health, position and alignment); after that the player is removed.
+        /// </summary>
+        private void HostHandleConnectionLost(ulong clientId)
+        {
+            _netPlayers.Remove(clientId);
+            SimPlayer sp;
+            if (!_sim.TryGetValue(clientId, out sp)) return;
+            if (sp.Disconnected) return;
+            if (_matchActive && sp.InMatch)
+            {
+                sp.Disconnected = true;
+                sp.Net = null;
+                sp.AliveBeforeDisconnect = sp.Alive;
+                sp.Alive = false;
+                sp.RejoinUntil = _matchElapsed + RejoinWindowSeconds;
+                // The match keeps running. The player is not a target while away and comes back on rejoin (or is removed on expiry).
+                PushEventAll(new NetEvent { Kind = "kill", Text = sp.Name + " lost connection. Rejoin window: " + Mathf.RoundToInt(RejoinWindowSeconds) + " s." });
+                if (State != MpState.Offline) BroadcastSnapshot();
+                return;
+            }
+            RemoveSimPlayer(clientId);
+        }
+
+        /// <summary>Host: removes disconnected slots whose rejoin window has ended.</summary>
+        private void ExpireDisconnectedSlots()
+        {
+            for (int i = _simOrder.Count - 1; i >= 0; i--)
+            {
+                SimPlayer sp;
+                if (!_sim.TryGetValue(_simOrder[i], out sp) || !sp.Disconnected) continue;
+                if (_matchElapsed < sp.RejoinUntil) continue;
+                ulong id = sp.ClientId;
+                _sim.Remove(id);
+                _simOrder.RemoveAt(i);
+                if (sp.InMatch)
+                {
+                    PushEventAll(new NetEvent { Kind = "kill", Text = sp.Name + " left the match." });
+                    if (IsPvpMode(_matchMode) && _matchMode != GameMode.FreeForAll) CheckPvpWin();
+                    CheckCoopFail();
+                    if (!_matchActive) return;
+                }
+                BroadcastSnapshot();
+            }
+        }
+
+        /// <summary>Host: the disconnected slot owned by this player, if it exists and the rejoin window is still open.</summary>
+        private SimPlayer FindRejoinSlot(string key, out ulong slotId)
+        {
+            slotId = Nobody;
+            for (int i = 0; i < _simOrder.Count; i++)
+            {
+                SimPlayer sp;
+                if (!_sim.TryGetValue(_simOrder[i], out sp)) continue;
+                if (!sp.Disconnected || !sp.InMatch || _matchElapsed >= sp.RejoinUntil) continue;
+                if (sp.PlayerKey != key) continue;
+                if (RejoinAlreadyPending(sp.ClientId)) continue;
+                slotId = sp.ClientId;
+                return sp;
+            }
+            return null;
+        }
+
+        private bool RejoinAlreadyPending(ulong slotId)
+        {
+            foreach (KeyValuePair<ulong, PendingJoin> kv in _pendingJoins)
+            {
+                if (kv.Value != null && kv.Value.Rejoin && kv.Value.RejoinSlotId == slotId) return true;
+            }
+            return false;
+        }
+
+        private static string PlayerKeyOf(JoinRequest join)
+        {
+            if (join != null && !string.IsNullOrEmpty(join.PlayerId)) return "id:" + join.PlayerId;
+            return "name:" + SafeName(join != null ? join.Name : "Operator").ToLowerInvariant();
+        }
+
+        /// <summary>
+        /// Host: moves a disconnected slot to the reconnecting client's new connection. The player keeps the
+        /// same name, team, score, kills, deaths, health, alive state, position, yaw and READY/ALIGN state.
+        /// </summary>
+        private bool RestoreRejoinSlot(ulong newClientId, PendingJoin pending, NetPlayer np)
+        {
+            SimPlayer sp;
+            if (!_sim.TryGetValue(pending.RejoinSlotId, out sp) || !sp.Disconnected) return false;
+            _sim.Remove(pending.RejoinSlotId);
+            int index = _simOrder.IndexOf(pending.RejoinSlotId);
+            if (index >= 0) _simOrder[index] = newClientId;
+            else _simOrder.Add(newClientId);
+            sp.ClientId = newClientId;
+            sp.Disconnected = false;
+            sp.Alive = sp.AliveBeforeDisconnect;
+            sp.Net = np;
+            // Devices, shields and mines placed by this player stay theirs after the reconnect.
+            for (int i = 0; i < _simDevices.Count; i++) if (_simDevices[i].Owner == pending.RejoinSlotId) _simDevices[i].Owner = newClientId;
+            for (int i = 0; i < _simShields.Count; i++) if (_simShields[i].Owner == pending.RejoinSlotId) _simShields[i].Owner = newClientId;
+            _sim[newClientId] = sp;
+            np.Team.Value = sp.Team;
+            np.Ready.Value = sp.Ready ? 1 : 0;
+            np.AlignmentReady.Value = sp.AlignReady ? 1 : 0;
+            np.AlignmentQuality.Value = sp.AlignQuality;
+            PushPlayerVars(sp);
+            PushEventAll(new NetEvent { Kind = "kill", Text = sp.Name + " reconnected." });
+            BroadcastSnapshot();
+            SendMatchStartTo(newClientId);
+            return true;
+        }
+
         // ------------------------------------------------------------------ snapshots
 
         private LobbySnapshot BuildSnapshot()
@@ -928,7 +1113,7 @@ namespace Offgrid.Game
                 Difficulty = _matchActive ? _matchDifficulty : _lobbyDifficulty,
                 FieldWidth = _matchActive ? _matchFieldW : _lobbyFieldW,
                 FieldDepth = _matchActive ? _matchFieldD : _lobbyFieldD,
-                MaxPlayers = MaxPlayers,
+                MaxPlayers = MaxPlayersForMode(_matchActive ? _matchMode : _lobbyMode),
                 Message = StatusMessage
             };
             for (int i = 0; i < _simOrder.Count; i++)
@@ -938,7 +1123,7 @@ namespace Offgrid.Game
                 snap.Players.Add(new LobbyPlayerInfo
                 {
                     ClientId = sp.ClientId, Name = sp.Name, Team = sp.Team, Ready = sp.Ready, AlignReady = sp.AlignReady,
-                    AlignQuality = sp.AlignQuality, Connected = true, InMatch = sp.InMatch,
+                    AlignQuality = sp.AlignQuality, Connected = !sp.Disconnected, InMatch = sp.InMatch,
                     Score = sp.Score, Eliminations = sp.Kills, Deaths = sp.Deaths
                 });
             }
@@ -964,7 +1149,14 @@ namespace Offgrid.Game
             if (!IsHost)
             {
                 if (snap.Phase == "lobby" && State == MpState.Connecting) StatusMessage = "";
-                if (snap.Phase == "lobby" && State != MpState.InMatch && State != MpState.PostMatch) State = MpState.InLobby;
+                if (snap.Phase == "lobby" && State == MpState.PostMatch)
+                {
+                    // The host returned the room from the results screen to the lobby for a rematch.
+                    State = MpState.InLobby;
+                    StatusMessage = "Back in the lobby. Alignment is kept.";
+                    if (_app != null) _app.OnReturnedToLobby();
+                }
+                else if (snap.Phase == "lobby" && State != MpState.InMatch && State != MpState.InLobby) State = MpState.InLobby;
             }
             ApplySnapshotSideEffects();
             Raise();
@@ -977,7 +1169,7 @@ namespace Offgrid.Game
             for (int i = 0; i < Snapshot.Players.Count; i++)
             {
                 LobbyPlayerInfo info = Snapshot.Players[i];
-                if (info.ClientId == LocalClientId || !IsMultiplayerRunning) continue;
+                if (info.ClientId == LocalClientId || !IsMultiplayerRunning || !info.Connected) continue;
                 RemotePlayerView view;
                 if (!_remoteViews.TryGetValue(info.ClientId, out view) || view == null)
                 {
@@ -1032,44 +1224,37 @@ namespace Offgrid.Game
             }
             StatusMessage = "";
             _matchId = Guid.NewGuid().ToString("N");
-            _matchMode = _lobbyMode;
-            _matchDifficulty = _lobbyDifficulty;
+            // Every match start is also a rematch reset (Core rules): the room keeps its mode, difficulty,
+            // size, players, teams, READY and ALIGN state, while all match state starts fresh.
+            HostMatchStart start = HostMatchRules.BeginMatch(_lobbyMode, _lobbyDifficulty, _matchId, RoundSeconds);
+            _matchMode = start.Mode;
+            _matchDifficulty = start.Difficulty;
             _matchFieldW = _lobbyFieldW;
             _matchFieldD = _lobbyFieldD;
             _matchActive = true;
-            _matchElapsed = 0f;
-            _wave = 0;
-            _wavesCleared = 0;
-            _waveActive = false;
+            _matchElapsed = start.ElapsedSeconds;
+            _wave = start.Wave;
+            _wavesCleared = start.WavesCleared;
+            _waveActive = start.WaveActive;
+            _roundTimeLeft = start.RoundTimeLeft;
+            _zoneHolder = start.ZoneHolder;
+            _zoneProgress = start.ZoneProgress;
+            _zonePoints0 = start.ZonePoints0;
+            _zonePoints1 = start.ZonePoints1;
+            _spawnedCounter = start.SpawnedCounter;
             _spawnQueue.Clear();
             _simEnemies.Clear();
             _simProjectiles.Clear();
             _simDevices.Clear();
             _simShields.Clear();
             _simSmokes.Clear();
-            _zoneHolder = -1;
-            _zoneProgress = 0f;
-            _zonePoints0 = 0f;
-            _zonePoints1 = 0f;
-            _spawnedCounter = 0;
 
             bool pvp = IsPvpMode(_matchMode);
-            _roundTimeLeft = _matchMode == GameMode.CoopZombieSurvival ? 0f : RoundSeconds;
-
             int[] teamSlots = new int[2];
             for (int i = 0; i < _simOrder.Count; i++)
             {
                 SimPlayer sp = _sim[_simOrder[i]];
-                sp.InMatch = true;
-                sp.Alive = true;
-                sp.Health = 100f;
-                sp.MaxHealth = 100f;
-                sp.Score = 0;
-                sp.Kills = 0;
-                sp.Deaths = 0;
-                sp.HealPending = 0f;
-                sp.LastFireAt = -99f;
-                sp.LastEquipAt = -99f;
+                HostMatchRules.ResetPlayerForMatch(sp);
                 int slot = pvp ? teamSlots[Mathf.Clamp(sp.Team, 0, 1)]++ : i;
                 sp.Pos = SpawnPoint(pvp ? sp.Team : -1, slot);
                 Vector3 toCenter = (Vector3.zero - sp.Pos);
@@ -1083,18 +1268,29 @@ namespace Offgrid.Game
                 StartWave(1);
             }
 
-            GameMode modeSnapshot = _matchMode;
-            float w = _matchFieldW, d = _matchFieldD;
-            var cfg = new MultiplayerMatchConfig
-            {
-                MatchId = _matchId, Mode = modeSnapshot, Difficulty = _matchDifficulty, FieldWidth = w, FieldDepth = d,
-                WaveCount = modeSnapshot == GameMode.CoopZombieSurvival ? CoopSurvivalWaves : 0,
-                ObjectiveText = BuildObjectiveText()
-            };
+            MultiplayerMatchConfig cfg = BuildMatchConfig();
             string json = Json.Serialize(cfg);
             if (_lobby != null) _lobby.MatchStartedClientRpc(json);
             BroadcastSnapshot();
             ApplyMatchStarted(cfg);
+        }
+
+        private MultiplayerMatchConfig BuildMatchConfig()
+        {
+            return new MultiplayerMatchConfig
+            {
+                MatchId = _matchId, Mode = _matchMode, Difficulty = _matchDifficulty, FieldWidth = _matchFieldW, FieldDepth = _matchFieldD,
+                WaveCount = HostMatchRules.WaveCountFor(_matchMode, CoopSurvivalWaves),
+                ObjectiveText = BuildObjectiveText()
+            };
+        }
+
+        /// <summary>Host: sends the active match setup to one client (used for a mid-match rejoin).</summary>
+        private void SendMatchStartTo(ulong clientId)
+        {
+            if (_lobby == null) return;
+            var p = new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new ulong[] { clientId } } };
+            _lobby.MatchStartedClientRpc(Json.Serialize(BuildMatchConfig()), p);
         }
 
         private Vector3 SpawnPoint(int team, int slot)
@@ -1131,7 +1327,13 @@ namespace Offgrid.Game
             LocalCombatActive = false;
             State = MpState.InMatch;
             MatchObjectiveText = cfg.ObjectiveText ?? "";
-            MatchTimeLeft = cfg.Mode == GameMode.CoopZombieSurvival ? 0f : RoundSeconds;
+            MatchTimeLeft = HostMatchRules.RoundTimeFor(cfg.Mode, RoundSeconds);
+            // A rejoining player already aligned the battlefield; the placed field is kept as it is.
+            if (_app.Field != null && _app.Field.IsPlaced && !_localAligned)
+            {
+                _localAligned = true;
+                _localAlignQuality = 0.5f;
+            }
             _app.BeginMultiplayerMatch(cfg);
             if (_app.Weapons != null) _app.Weapons.ShotObserver = OnLocalShot;
             if (_app.PlayerCombat != null)
@@ -1531,7 +1733,17 @@ namespace Offgrid.Game
         /// <summary>Hit sphere radius used for co-op enemies in SpawnSimEnemy, ServerHandleFire and AimedDroneName.</summary>
         private static float CoopEnemyHitRadius(EnemyDef def)
         {
-            return def != null ? Mathf.Max(0.36f, def.Radius * 1.3f) : 0.36f;
+            if (def == null) return 0.36f;
+            // Uses the shared Core rule: zombies get a sphere that also covers the head and legs, drones keep body radius.
+            return Mathf.Max(0.36f, CombatMath.EnemyHitRadius(def));
+        }
+
+        /// <summary>Height of an enemy's body centre. Rusher drones fly low; zombies stand on the ground at torso height.</summary>
+        private static float EnemyHover(EnemyDef def, bool rusher)
+        {
+            if (def == null) return 1f;
+            if (CombatMath.IsZombieType(def.Type)) return def.HoverHeight;
+            return rusher ? def.HoverHeight * 0.55f : def.HoverHeight;
         }
 
         private void PushPlayerVars(SimPlayer sp)
@@ -1551,6 +1763,8 @@ namespace Offgrid.Game
 
         private void SimTick(float dt)
         {
+            ExpireDisconnectedSlots();
+            if (!_matchActive) return;
             bool pvp = IsPvpMode(_matchMode);
             bool coop = IsCoopMode(_matchMode);
 
@@ -1559,7 +1773,7 @@ namespace Offgrid.Game
                 foreach (KeyValuePair<ulong, SimPlayer> kv in _sim)
                 {
                     SimPlayer sp = kv.Value;
-                    if (!sp.InMatch) continue;
+                    if (!sp.InMatch || sp.Disconnected) continue;
                     if (sp.HealPending > 0f && sp.Alive)
                     {
                         float step = Mathf.Min(sp.HealPending, sp.HealRate * dt);
@@ -1664,6 +1878,17 @@ namespace Offgrid.Game
                     return "CAPTURE THE ZONE  |  BLUE " + Mathf.FloorToInt(_zonePoints0) + "/" + ZonePointTarget + "   ORANGE " + Mathf.FloorToInt(_zonePoints1) + "/" + ZonePointTarget + "  |  Zone: " + ZoneStateText() + "  |  " + TimeText();
                 case GameMode.CoopZombieSurvival:
                     return "ZOMBIE SURVIVAL  |  Wave " + Mathf.Max(1, _wave) + "/" + CoopSurvivalWaves + "  |  Drones " + _simEnemies.Count + "  |  " + TimeText();
+                case GameMode.CoopZombieHorde:
+                {
+                    int alive = 0, players = 0;
+                    foreach (KeyValuePair<ulong, SimPlayer> kv in _sim)
+                    {
+                        if (!kv.Value.InMatch || kv.Value.Disconnected) continue;
+                        players++;
+                        if (kv.Value.Alive) alive++;
+                    }
+                    return "ZOMBIE HORDE  |  LEVEL " + Mathf.Max(1, _wave) + "  |  Zombies left " + (_simEnemies.Count + _spawnQueue.Count) + "  |  Alive " + alive + "/" + players;
+                }
                 case GameMode.CoopMission:
                     return "COOPERATIVE MISSION  |  Team score " + CoopTeamScore() + "/" + CoopMissionScoreTarget + "  |  Wave " + Mathf.Max(1, _wave) + "  |  " + TimeText();
             }
@@ -1699,14 +1924,17 @@ namespace Offgrid.Game
         {
             _wave = wave;
             _spawnQueue.Clear();
-            _spawnQueue.AddRange(CombatMath.BuildWave(_matchMode == GameMode.CoopZombieSurvival ? GameMode.DroneSurvival : GameMode.Survival, wave));
+            bool horde = _matchMode == GameMode.CoopZombieHorde;
+            GameMode waveMode = horde ? GameMode.CoopZombieHorde : (_matchMode == GameMode.CoopZombieSurvival ? GameMode.DroneSurvival : GameMode.Survival);
+            _spawnQueue.AddRange(CombatMath.BuildWave(waveMode, wave));
             _waveActive = true;
-            _spawnTimer = 0.6f;
-            PushEventAll(new NetEvent { Kind = "banner", Text = "WAVE " + wave });
+            _spawnTimer = horde ? HordeSpawnSpacing : 0.6f;
+            PushEventAll(new NetEvent { Kind = "banner", Text = (horde ? "LEVEL " : "WAVE ") + wave });
         }
 
         private void SimEnemies(float dt)
         {
+            bool horde = _matchMode == GameMode.CoopZombieHorde;
             if (!_waveActive)
             {
                 _interWaveTimer -= dt;
@@ -1714,16 +1942,18 @@ namespace Offgrid.Game
                 return;
             }
 
-            // spawn from the queue
-            if (_spawnQueue.Count > 0 && _simEnemies.Count < MaxConcurrentEnemies)
+            // spawn from the queue. Zombie Horde allows more zombies alive at once and spawns them faster.
+            int maxConcurrent = horde ? HordeMaxConcurrentEnemies : MaxConcurrentEnemies;
+            float spacing = horde ? HordeSpawnSpacing : 0.55f;
+            if (_spawnQueue.Count > 0 && _simEnemies.Count < maxConcurrent)
             {
                 _spawnTimer -= dt;
                 int guard = 0;
-                while (_spawnTimer <= 0f && _spawnQueue.Count > 0 && _simEnemies.Count < MaxConcurrentEnemies && guard < 3)
+                while (_spawnTimer <= 0f && _spawnQueue.Count > 0 && _simEnemies.Count < maxConcurrent && guard < 3)
                 {
                     SpawnSimEnemy(_spawnQueue[0]);
                     _spawnQueue.RemoveAt(0);
-                    _spawnTimer += 0.55f;
+                    _spawnTimer += spacing;
                     guard++;
                 }
             }
@@ -1797,11 +2027,12 @@ namespace Offgrid.Game
                             }
                         }
                     }
-                    e.Hover = e.Rusher ? e.Def.HoverHeight * 0.55f : e.Def.HoverHeight;
+                    e.Hover = EnemyHover(e.Def, e.Rusher);
                 }
                 e.Pos.x = Mathf.Clamp(e.Pos.x, -halfW + 0.45f, halfW - 0.45f);
                 e.Pos.z = Mathf.Clamp(e.Pos.z, -halfD + 0.45f, halfD - 0.45f);
-                e.Pos.y = e.Hover + Mathf.Sin(e.Age * 2.1f + e.Phase) * 0.1f;
+                float bob = e.Def != null && CombatMath.IsZombieType(e.Def.Type) ? 0.03f : 0.1f;
+                e.Pos.y = e.Hover + Mathf.Sin(e.Age * 2.1f + e.Phase) * bob;
                 e.Net.Pos.Value = e.Pos;
                 e.Net.Yaw.Value = Mathf.Atan2(yawDir.x, yawDir.z) * Mathf.Rad2Deg;
                 e.Net.Health.Value = Mathf.Max(0f, e.Health);
@@ -1811,13 +2042,14 @@ namespace Offgrid.Game
             {
                 _waveActive = false;
                 _wavesCleared++;
-                PushEventAll(new NetEvent { Kind = "banner", Text = "WAVE " + _wave + " CLEARED" });
-                if (_matchMode == GameMode.CoopZombieSurvival)
+                PushEventAll(new NetEvent { Kind = "banner", Text = (horde ? "LEVEL " : "WAVE ") + _wave + " CLEARED" });
+                if (HostMatchRules.RevivesDownedOnWaveClear(_matchMode))
                 {
+                    // Downed players come back when the wave / level is cleared (Core rule). In Zombie Horde this repeats with no final level.
                     foreach (KeyValuePair<ulong, SimPlayer> kv in _sim)
                     {
                         SimPlayer sp = kv.Value;
-                        if (!sp.InMatch) continue;
+                        if (!sp.InMatch || sp.Disconnected) continue;
                         if (!sp.Alive)
                         {
                             sp.Alive = true;
@@ -1826,7 +2058,7 @@ namespace Offgrid.Game
                             PushPlayerVars(sp);
                         }
                     }
-                    if (_wave >= CoopSurvivalWaves)
+                    if (HostMatchRules.SurvivalWon(_matchMode, _wave, CoopSurvivalWaves))
                     {
                         EndMatch(true, -1, "All " + CoopSurvivalWaves + " waves survived.");
                         return;
@@ -1855,7 +2087,10 @@ namespace Offgrid.Game
         {
             EnemyDef def = FindEnemyByType((int)type);
             if (def == null) return;
-            bool rusher = _matchMode == GameMode.CoopZombieSurvival && type == EnemyType.ScoutDrone;
+            bool horde = _matchMode == GameMode.CoopZombieHorde;
+            // Co-op survival: scout drones rush the players. Zombie Horde: every zombie except the spitter is a melee rusher.
+            bool rusher = (_matchMode == GameMode.CoopZombieSurvival && type == EnemyType.ScoutDrone)
+                || (horde && CombatMath.IsZombieType(type) && type != EnemyType.ZombieSpitter);
             float halfW = _matchFieldW * 0.5f, halfD = _matchFieldD * 0.5f;
             float margin = Mathf.Min(0.8f, Mathf.Min(halfW, halfD) * 0.4f);
             Vector3 pos = Vector3.zero;
@@ -1872,9 +2107,20 @@ namespace Offgrid.Game
                 if (nearest == null || best >= 9f) break;
             }
 
-            float maxHealth = CombatMath.ScaledEnemyHealth(def, _wave, _matchDifficulty, _app.Catalog.Config);
-            float damage = CombatMath.ScaledEnemyDamage(def, _wave, _matchDifficulty, _app.Catalog.Config);
-            float speed = CombatMath.ScaledEnemySpeed(def, _wave);
+            float maxHealth, damage, speed;
+            if (horde)
+            {
+                // Endless scaling: health and damage have no cap, so every level is harder than the last.
+                maxHealth = CombatMath.HordeScaledHealth(def, _wave, _matchDifficulty, _app.Catalog.Config);
+                damage = CombatMath.HordeScaledDamage(def, _wave, _matchDifficulty, _app.Catalog.Config);
+                speed = CombatMath.HordeScaledSpeed(def, _wave);
+            }
+            else
+            {
+                maxHealth = CombatMath.ScaledEnemyHealth(def, _wave, _matchDifficulty, _app.Catalog.Config);
+                damage = CombatMath.ScaledEnemyDamage(def, _wave, _matchDifficulty, _app.Catalog.Config);
+                speed = CombatMath.ScaledEnemySpeed(def, _wave);
+            }
             pos.y = def.HoverHeight;
             _spawnedCounter++;
 
@@ -1895,7 +2141,7 @@ namespace Offgrid.Game
                 Net = ne, Def = def, Pos = pos, Health = maxHealth, MaxHealth = maxHealth, Speed = speed, Damage = damage,
                 HitRadius = CoopEnemyHitRadius(def), Rusher = rusher,
                 NextAttackAt = _matchElapsed + 0.9f, OrbitDir = (_spawnedCounter % 2 == 0) ? 1f : -1f, Phase = (_spawnedCounter % 7) * 0.45f,
-                Hover = rusher ? def.HoverHeight * 0.55f : def.HoverHeight
+                Hover = EnemyHover(def, rusher)
             });
         }
 
@@ -1952,10 +2198,13 @@ namespace Offgrid.Game
                 PushPlayerVars(attacker);
             }
             PushPlayerVars(victim);
-            HashProvider.PushIfChanged(this, attacker != null ? attacker.Name : "Drone", victim.Name);
+            string source = attacker != null ? attacker.Name : (_matchMode == GameMode.CoopZombieHorde ? "Zombie" : "Drone");
+            HashProvider.PushIfChanged(this, source, victim.Name);
             if (!victim.InMatch) return;
 
-            if (_matchMode == GameMode.CoopZombieSurvival || _matchMode == GameMode.CoopMission)
+            // Every co-op mode ends when all players are down at the same time. In Zombie Horde, downed players
+            // revive when a level is cleared, so the run only ends when nobody is left alive.
+            if (IsCoopMode(_matchMode))
             {
                 CheckCoopFail();
             }
@@ -1969,11 +2218,10 @@ namespace Offgrid.Game
         private void CheckCoopFail()
         {
             if (!_matchActive || !IsCoopMode(_matchMode)) return;
-            foreach (KeyValuePair<ulong, SimPlayer> kv in _sim)
-            {
-                if (kv.Value.InMatch && kv.Value.Alive) return;
-            }
-            EndMatch(false, -1, "All operators are down.");
+            // Host rule (Core): the run ends when every player still in the match is down. Disconnected
+            // players are marked not alive while away, so they do not count as standing.
+            int standing = HostMatchRules.StandingPlayers(_sim.Values);
+            if (HostMatchRules.CoopRunEnds(_matchMode, standing)) EndMatch(false, -1, HostMatchRules.AllPlayersDownReason);
         }
 
         private void CheckPvpWin()
@@ -2277,7 +2525,7 @@ namespace Offgrid.Game
             for (int i = 0; i < _simOrder.Count; i++)
             {
                 SimPlayer sp;
-                if (!_sim.TryGetValue(_simOrder[i], out sp) || !sp.InMatch) continue;
+                if (!_sim.TryGetValue(_simOrder[i], out sp) || !sp.InMatch || sp.Disconnected) continue;
                 bool won;
                 if (coop) won = coopWon;
                 else if (ffa) won = sp.Score == topScore && topScore > 0;
@@ -2300,6 +2548,15 @@ namespace Offgrid.Game
                         MissionId = ""
                     }
                 });
+            }
+
+            // Players who are still disconnected cannot receive results; free their slots now.
+            for (int i = _simOrder.Count - 1; i >= 0; i--)
+            {
+                SimPlayer sp;
+                if (!_sim.TryGetValue(_simOrder[i], out sp) || !sp.Disconnected) continue;
+                _sim.Remove(_simOrder[i]);
+                _simOrder.RemoveAt(i);
             }
 
             // Despawn enemies immediately (explosions are suppressed because the match already ended).
@@ -2349,6 +2606,22 @@ namespace Offgrid.Game
             }
             if (mine == null && envelope.Entries.Count > 0 && envelope.Entries[0] != null) mine = envelope.Entries[0].Result;
             if (mine != null) _app.OnMatchFinished(mine, envelope.Reason ?? "Match complete.");
+            Raise();
+        }
+
+        /// <summary>
+        /// Host: moves the room from the results screen back to the lobby after a match. Players stay
+        /// connected, keep their READY state and stay aligned to the placed battlefield, so the host can
+        /// press START MATCH again for a rematch.
+        /// </summary>
+        private void HostReturnToLobby()
+        {
+            if (!IsHost || !_postMatch || _matchActive) return;
+            _postMatch = false;
+            State = MpState.InLobby;
+            StatusMessage = "Back in the lobby. Alignment is kept. Press START MATCH to play again.";
+            BroadcastSnapshot();
+            if (_app != null) _app.OnReturnedToLobby();
             Raise();
         }
 

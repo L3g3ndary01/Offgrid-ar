@@ -457,6 +457,34 @@ namespace Offgrid.Game
             Audio.Play(SoundId.UiConfirm, 0.6f);
         }
 
+        /// <summary>Returns the room to the lobby after a multiplayer match (rematch without hosting, joining or aligning again).</summary>
+        public void RequestReturnToLobby()
+        {
+            if (Mp != null) Mp.RequestReturnToLobby();
+        }
+
+        /// <summary>
+        /// Called when the multiplayer room moves from the results screen back to the lobby. The connection
+        /// and the placed battlefield stay, so the group keeps its alignment.
+        /// </summary>
+        public void OnReturnedToLobby()
+        {
+            SetPaused(false);
+            if (UI != null) UI.HidePause();
+            if (Solo != null) Solo.Cancel();
+            if (Enemies != null) Enemies.DespawnAll();
+            if (Equipment != null) Equipment.ClearDeployed();
+            if (AR != null)
+            {
+                AR.SetPlaneDetection(false);
+                AR.ClearPlaneVisuals();
+            }
+            if (Weapons != null) Weapons.Equip(null, true);
+            if (Rig != null && !Rig.IsAr) Rig.ControlEnabled = false;
+            Flow = AppFlow.Multiplayer;
+            if (UI != null) UI.ShowMultiplayer();
+        }
+
         /// <summary>Opens the multiplayer lobby / browser screen from anywhere in the menu.</summary>
         public void OpenMultiplayerView()
         {
@@ -484,6 +512,32 @@ namespace Offgrid.Game
             if (AR != null && AR.Mode == ArMode.Ar && AR.TrackingLimited) quality = 0.5f;
             if (Mp != null) Mp.ConfirmAlignmentFromField(quality);
             SaveNow();
+        }
+
+        /// <summary>
+        /// Called when this phone loses the connection to the host during a multiplayer match. The player can
+        /// press RECONNECT on the multiplayer screen within the rejoin window. The placed battlefield is kept,
+        /// so a rejoin does not need a new alignment.
+        /// </summary>
+        public void OnDisconnectedFromMatch(string message)
+        {
+            SetPaused(false);
+            if (UI != null) UI.HidePause();
+            if (Enemies != null) Enemies.DespawnAll();
+            if (Equipment != null) Equipment.ClearDeployed();
+            if (AR != null)
+            {
+                AR.SetPlaneDetection(false);
+                AR.ClearPlaneVisuals();
+            }
+            if (Weapons != null) Weapons.Equip(null, true);
+            if (Rig != null && !Rig.IsAr) Rig.ControlEnabled = false;
+            Flow = AppFlow.Multiplayer;
+            if (UI != null)
+            {
+                UI.ShowMultiplayer();
+                if (!string.IsNullOrEmpty(message)) UI.Toast(message);
+            }
         }
 
         // ------------------------------------------------------------------ match results

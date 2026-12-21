@@ -15,7 +15,7 @@ dotnet build Tools/CompileCheck/CompileCheck.csproj -c Release
 ```
 
 Last results (2026-12-21):
-* Core tests: **1253 checks passed, 0 failed**, exit code 0.
+* Core tests: **1583 checks passed, 0 failed**, exit code 0.
 * Stub compile: **exit code 0, 0 errors**.
 
 The core tests cover:
@@ -27,6 +27,9 @@ The core tests cover:
 * Case odds sum to 100% (Standard 10/35/35/15/5), one outcome per open, no case without stock, duplicate weapon -> coin compensation, history.
 * Save serialization/deserialization roundtrip, invalid data clamping, backup recovery.
 * Achievements, daily challenge progress/claim, mission tracker, combat math, zone capture, multiplayer score/zone verification helpers, full gameplay roundtrip.
+* Zombie Horde (`zombie_horde`): 4 zombie enemy defs, mode rules (co-op, endless, no timer, 4-player room cap), level composition for levels 1-40 (only zombies, level size, unlocks at levels 2/3/5), endless health/damage growth with no cap, speed limit, difficulty multipliers, rewards and duplicate-claim protection.
+* Solo Zombie Horde (`solo_zombie_horde`): mode rules (solo, endless, no timer, 1 player), same level builder as co-op horde for levels 1-60 (only zombies, unlocks at levels 2/3/5, size cap), same horde scaling, shared hit-sphere rule for zombies and drones, rewards (no win bonus, caps, duplicate-claim rejection, best level saved, multiplayer match count unchanged), save roundtrip.
+* Host match rules (`host_match_rules`): room capacity (the 5th player is refused in Zombie Horde with "The room is full (4 players).", pending joins fill the last slot only once, other modes hold 8), all players down ends the co-op run (and does not end PvP), downed players revive at full health on wave/level clear (Zombie Survival and Zombie Horde only), Zombie Survival wins after 10 waves while endless Zombie Horde never wins by level count, rematch reset (same mode/difficulty, new match id, zeroed elapsed time/waves/zone/enemy counter, full round timer for timed modes, every player back in the match and alive at full health with score/eliminations/deaths/heal/cooldown state cleared).
 
 ---
 
@@ -45,7 +48,10 @@ Run **OFFGRID AR > Run Project Setup** first. Press **Play** in `Assets/Scenes/M
 - [ ] Decline returns to solo setup; accepting is remembered in the save.
 - [ ] Placement screen shows instructions and status; PLACE HERE / PLACE AT CENTER places the field; CANCEL returns.
 - [ ] Countdown plays; HUD shows health, score, objective, weapon/ammo, equipment slots, FIRE, RELOAD, SWAP, pause.
-- [ ] Each of the 5 solo modes ends properly: Training (90 s), Survival (death -> results), Elimination (5 waves or death), Missions (objective or time-out), Drone Survival (death).
+- [ ] Each of the 6 solo modes ends properly: Training (90 s), Survival (death -> results), Elimination (5 waves or death), Missions (objective or time-out), Drone Survival (death), Zombie Horde (death -> results, no time limit).
+- [ ] Solo setup shows 6 mode cards in one row (TRAINING, SURVIVAL, ELIMINATION, MISSIONS, DRONE SURVIVAL, ZOMBIE HORDE); all titles and taglines fit inside the cards.
+- [ ] ZOMBIE HORDE: objective shows `ZOMBIE HORDE  |  LEVEL n  |  Zombies left k`; banners show `LEVEL n` and `LEVEL n CLEARED`; no timer; Walkers from level 1, Runners from level 2, Spitters from level 3, Brutes from level 5; up to 12 zombies alive at once; walkers/runners/brutes hit in melee, spitters shoot projectiles; a run ends only when the player is destroyed.
+- [ ] Solo horde results: meta line shows `Levels n`; rewards pay completion, eliminations and levels with no win bonus; best level appears in the profile and a lower later run does not reduce it; the multiplayer match count does not change.
 - [ ] Results show reward breakdown, totals, case earned (if any), level-ups/achievements, RESTART and MAIN MENU.
 - [ ] RESTART starts the same setup again; MAIN MENU returns; rewards are applied once per match (RESTART creates a new match).
 - [ ] Pause: RESUME, RESTART MATCH, LEAVE MATCH TO MENU; time is paused while the overlay is open.
@@ -144,7 +150,7 @@ Do not mark 8-player support as complete until step 3 passes on eight physical d
 3. **8 players** (host + 7 clients), mixed iPhone and Android.
 
 ### Checklist per step
-- [ ] Host creates a room for each mode (TDM, FFA, Capture the Zone, Zombie Survival, Co-op Mission) with 5 x 5 and 8 x 8 fields.
+- [ ] Host creates a room for each mode (TDM, FFA, Capture the Zone, Zombie Survival, Zombie Horde, Co-op Mission) with 5 x 5 and 8 x 8 fields.
 - [ ] Discovery: clients see the room in NEARBY ROOMS and can join; STOP SEARCH stops listing.
 - [ ] Manual join: IP address and `ip:port` work; room code works for a discovered room; wrong address shows a clear error or timeout.
 - [ ] RECONNECT joins the last address again after leaving/failing.
@@ -155,9 +161,21 @@ Do not mark 8-player support as complete until step 3 passes on eight physical d
 - [ ] Target label: aim at a hostile player (TDM/Capture the Zone enemy, or any other player in Free For All) and a small label under the crosshair shows that player's name; aim at a teammate or empty space and the label hides; with two players close together the label matches the player named in `HIT <name>`.
 - [ ] Equipment (frag, EMP, smoke, shield, mine, heal) effects appear on every device.
 - [ ] Co-op modes: enemies appear and move on all devices; enemy deaths match the host; waves advance; results match.
-- [ ] Co-op target label (Zombie Survival and Co-op Mission): aim at an enemy drone and the small label under the crosshair shows that drone's name (for example `SCOUT DRONE`); aim at empty space or move the aim away and the label hides. Check this on the host and on a client device; when a drone is hit, the label matches the drone that explodes.
+- [ ] Co-op target label (Zombie Survival, Zombie Horde and Co-op Mission): aim at an enemy drone or zombie and the small label under the crosshair shows its name (for example `SCOUT DRONE` or `ZOMBIE WALKER`); aim at empty space or move the aim away and the label hides. Check this on the host and on a client device; when the enemy is hit, the label matches the enemy that explodes.
+- [ ] Zombie Horde room: select ZOMBIE HORDE on the host screen. The lobby shows `PLAYERS x / 4`. A 5th phone is refused with "The room is full (4 players)." Other modes still show `/ 8`.
+- [ ] Zombie Horde levels: HUD shows `ZOMBIE HORDE | LEVEL 1 | Zombies left k | Alive a/b` with no timer. Walkers walk to players and hit them in melee. Clearing the level shows `LEVEL 1 CLEARED`, then `LEVEL 2`. Check this on the host and on a client phone.
+- [ ] Zombie Horde unlocks: level 2 has runners (fast melee), level 3 has spitters (they stop at range and shoot green projectiles), level 5 has brutes (large, slow, high health).
+- [ ] Zombie Horde growth: each next level has more zombies and each zombie takes more hits and deals more damage than the level before. Record the wave list and health values at level 5 and level 10 to confirm.
+- [ ] Zombie Horde downed players: a downed player cannot shoot and returns with full health when a level is cleared. When all 4 players are down, the match ends. Results show rewards with no victory bonus and the best level is saved in the profile.
 - [ ] PvP modes: respawn after death works; match ends at the target score or when the round timer ends; results screen shows rewards on every player; rewards differ correctly for winners/losers and are claimed once.
-- [ ] Disconnect handling: turn off Wi-Fi on one client -> other players continue; the host removes the player; host leaving ends the session and clients show the failed/offline state without crashing.
+- [ ] Disconnect handling: turn off Wi-Fi on one client -> other players continue; the host shows `<name> lost connection. Rejoin window: 45 s.`; after 45 s the host shows `<name> left the match.` and removes the player; host leaving ends the session and clients show the failed/offline state without crashing.
+- [ ] Mid-match rejoin (TDM and a co-op mode): turn off Wi-Fi on a client during a match. The client shows the multiplayer screen with "Connection lost. Press RECONNECT within 45 seconds to rejoin the match with your score and position." Other players see `<name> lost connection. Rejoin window: 45 s.` and keep playing (the absent player is not a target and does not hold the zone). Turn Wi-Fi on and press RECONNECT within 45 s: the client returns to the same match with the same name, score, eliminations, deaths, health and position on every device. The player body reappears at that place. The match ID is unchanged, so rewards are still claimed once at the end of the match.
+- [ ] Rejoin keeps team and alignment: after a team-mode rejoin the player is on the same team; after the match, RETURN TO LOBBY shows the rejoined player as READY and ALIGNED without a new alignment.
+- [ ] Rejoin after the window: wait more than 45 s, then press RECONNECT. The host refuses the connection ("A match is in progress...") and the client shows the connection error. A client who was not in the match cannot join a running match.
+- [ ] Rejoin while down: if the player is down (PvP respawn timer or co-op downed) when the connection drops, the player is still down after rejoin; PvP respawn and co-op level-clear revive work as usual.
+- [ ] After the match, results show RETURN TO LOBBY instead of RESTART on every player (solo results still show RESTART). Pressing it moves every phone back to the lobby of the same room without a disconnect. All players still show READY and ALIGNED, the field stays in the same place, and the host can press START MATCH again at once. No re-hosting, re-joining or re-aligning is needed.
+- [ ] Rematch: the second match starts with reset scores, health and timers. It has a new match ID, so rewards are paid once for the rematch and the earlier match is not paid again. Repeat with a client pressing RETURN TO LOBBY.
+- [ ] After a match, host presses MAIN MENU (closes the room): clients on the results screen lose RETURN TO LOBBY, keep MAIN MENU, and see the message that the host closed the room.
 - [ ] After the match, MAIN MENU leaves the room; a new room can be hosted without restarting the app.
 - [ ] Voice/microphone is never requested; no camera feed is sent over the network.
 

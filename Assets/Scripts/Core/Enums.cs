@@ -29,13 +29,20 @@ namespace Offgrid.Core
         HealingDevice = 5
     }
 
-    /// <summary>The four core enemy archetypes. Scout drones act as melee rushers in Drone Survival.</summary>
+    /// <summary>
+    /// Enemy archetypes. Drones are used by the solo modes and co-op survival; zombies are used by the
+    /// endless Zombie Horde co-op mode. Walkers, runners and brutes are melee rushers; spitters fire from range.
+    /// </summary>
     public enum EnemyType
     {
         ScoutDrone = 0,
         CombatDrone = 1,
         HeavyDrone = 2,
-        EliteDrone = 3
+        EliteDrone = 3,
+        ZombieWalker = 4,
+        ZombieRunner = 5,
+        ZombieBrute = 6,
+        ZombieSpitter = 7
     }
 
     public enum GameMode
@@ -49,7 +56,11 @@ namespace Offgrid.Core
         FreeForAll = 6,
         CoopZombieSurvival = 7,
         CoopMission = 8,
-        CaptureTheZone = 9
+        CaptureTheZone = 9,
+        /// <summary>Co-op, up to 4 players, endless levels of zombies. Each level is harder than the last.</summary>
+        CoopZombieHorde = 10,
+        /// <summary>Solo, one player, endless levels of zombies. Uses the same zombie types, level builder and scaling as CoopZombieHorde.</summary>
+        SoloZombieHorde = 11
     }
 
     public enum CaseRarity

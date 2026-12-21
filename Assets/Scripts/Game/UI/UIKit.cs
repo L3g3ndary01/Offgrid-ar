@@ -423,6 +423,8 @@ namespace Offgrid.Game
                 case GameMode.TeamDeathmatch: return "TEAM DEATHMATCH";
                 case GameMode.FreeForAll: return "FREE FOR ALL";
                 case GameMode.CoopZombieSurvival: return "ZOMBIE SURVIVAL";
+                case GameMode.CoopZombieHorde: return "ZOMBIE HORDE";
+                case GameMode.SoloZombieHorde: return "ZOMBIE HORDE";
                 case GameMode.CoopMission: return "COOP MISSION";
                 case GameMode.CaptureTheZone: return "CAPTURE THE ZONE";
             }

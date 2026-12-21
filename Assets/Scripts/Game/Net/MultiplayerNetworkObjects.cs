@@ -39,7 +39,7 @@ namespace Offgrid.Game
         }
 
         [ClientRpc]
-        public void MatchStartedClientRpc(string json)
+        public void MatchStartedClientRpc(string json, ClientRpcParams rpcParams = default)
         {
             if (MatchStartedReceived != null) MatchStartedReceived(json);
         }

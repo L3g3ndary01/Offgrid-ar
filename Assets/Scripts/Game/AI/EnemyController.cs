@@ -7,11 +7,15 @@ namespace Offgrid.Game
     /// <summary>
     /// AI for the four drone archetypes: Scout (fast, weaving), Combat (burst fire), Heavy (slow, tanky) and
     /// Elite (fast bursts plus high health). In Drone Survival, Scouts become low-flying rushers that ram the player.
+    /// Zombies (solo and co-op Zombie Horde): walkers, runners and brutes are ground-level melee rushers; spitters
+    /// keep their range and fire projectiles. Zombie models stand at torso height and stay on the floor when stunned.
     /// </summary>
     public sealed class EnemyController : MonoBehaviour
     {
         public EnemyDef Def { get; private set; }
         public EnemyType Type { get { return Def != null ? Def.Type : EnemyType.ScoutDrone; } }
+        /// <summary>True for the Zombie Horde types (walker, runner, brute, spitter).</summary>
+        public bool IsZombie { get { return Def != null && CombatMath.IsZombieType(Def.Type); } }
         public Damageable Damageable { get; private set; }
         public bool IsRusher { get; private set; }
         public bool Passive { get; private set; }
@@ -22,7 +26,7 @@ namespace Offgrid.Game
         public bool IsStunned { get { return Time.time < _stunUntil; } }
         public float BodyRadius { get { return Def != null ? Def.Radius * Mathf.Max(0.75f, Def.ModelScale) : 0.3f; } }
         /// <summary>Radius of the hit sphere used by player shots and the crosshair target label.</summary>
-        public float AimRadius { get { return Def != null ? Mathf.Max(0.34f, Def.Radius * 1.3f) : 0.34f; } }
+        public float AimRadius { get { return Def != null ? Mathf.Max(0.34f, CombatMath.EnemyHitRadius(Def)) : 0.34f; } }
 
         public event Action<EnemyController, DamageInfo> Killed;
 
@@ -179,10 +183,11 @@ namespace Offgrid.Game
 
             if (IsStunned)
             {
-                // Stunned drones sink and spark but do not move or shoot.
+                // Stunned enemies jitter and spark but do not move or shoot. Drones sink low; zombies stay upright on the floor.
                 Vector3 pos = transform.position;
                 float groundY = GroundY;
-                float sinkY = groundY + 0.55f + Mathf.Sin(_age * 30f) * 0.03f;
+                float stunHeight = IsZombie ? Def.HoverHeight : 0.55f;
+                float sinkY = groundY + stunHeight + Mathf.Sin(_age * 30f) * 0.03f;
                 pos.y = Mathf.MoveTowards(pos.y, sinkY, dt * 2.5f);
                 transform.position = pos;
                 _sparkTimer -= dt;
@@ -240,7 +245,10 @@ namespace Offgrid.Game
 
             // Keep the enemy inside the field boundary when one is placed.
             Vector3 clamped = _field != null && _field.IsPlaced ? _field.ClampToBounds(transform.position, 0.45f) : transform.position;
-            float targetY = GroundY + (IsRusher ? Def.HoverHeight * 0.55f : Def.HoverHeight) + Mathf.Sin(_age * 2.1f + _orbitPhase) * 0.12f;
+            // Zombies stand on the floor at torso height; rusher drones fly low.
+            float hoverBase = IsZombie ? Def.HoverHeight : (IsRusher ? Def.HoverHeight * 0.55f : Def.HoverHeight);
+            float bobAmp = IsZombie ? 0.03f : 0.12f;
+            float targetY = GroundY + hoverBase + Mathf.Sin(_age * 2.1f + _orbitPhase) * bobAmp;
             Hover(dt, clamped.x, clamped.z, targetY);
 
             // Face the player.

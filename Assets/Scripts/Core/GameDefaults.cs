@@ -257,7 +257,24 @@ namespace Offgrid.Core
 
                 new EnemyDef { Id = "elite_drone", DisplayName = "Elite Drone", Type = EnemyType.EliteDrone,
                     MaxHealth = 600f, MoveSpeed = 1.7f, Damage = 18f, AttackInterval = 0.7f, AttackRange = 18f, PreferredRange = 10f, ProjectileSpeed = 16f,
-                    XP = 120f, Coins = 5, Score = 500, HoverHeight = 2.3f, Radius = 0.6f, ModelScale = 1.4f, Strafes = true, BurstCount = 3, MeleeRange = 2.0f, ColorHex = "#D9A441" }
+                    XP = 120f, Coins = 5, Score = 500, HoverHeight = 2.3f, Radius = 0.6f, ModelScale = 1.4f, Strafes = true, BurstCount = 3, MeleeRange = 2.0f, ColorHex = "#D9A441" },
+
+                // ---- Zombie Horde enemies (endless co-op mode). The model root is at torso height, so HoverHeight is the body centre.
+                new EnemyDef { Id = "zombie_walker", DisplayName = "Zombie Walker", Type = EnemyType.ZombieWalker,
+                    MaxHealth = 75f, MoveSpeed = 1.35f, Damage = 11f, AttackInterval = 1.15f, AttackRange = 1.6f, PreferredRange = 1.4f, ProjectileSpeed = 0f,
+                    XP = 18f, Coins = 5, Score = 60, HoverHeight = 0.96f, Radius = 0.34f, ModelScale = 1.0f, Strafes = false, BurstCount = 1, MeleeRange = 1.45f, ColorHex = "#7BE05A" },
+
+                new EnemyDef { Id = "zombie_runner", DisplayName = "Zombie Runner", Type = EnemyType.ZombieRunner,
+                    MaxHealth = 42f, MoveSpeed = 2.85f, Damage = 8f, AttackInterval = 0.85f, AttackRange = 1.5f, PreferredRange = 1.3f, ProjectileSpeed = 0f,
+                    XP = 22f, Coins = 5, Score = 80, HoverHeight = 0.86f, Radius = 0.3f, ModelScale = 0.9f, Strafes = false, BurstCount = 1, MeleeRange = 1.35f, ColorHex = "#FF6A3D" },
+
+                new EnemyDef { Id = "zombie_brute", DisplayName = "Zombie Brute", Type = EnemyType.ZombieBrute,
+                    MaxHealth = 420f, MoveSpeed = 0.95f, Damage = 30f, AttackInterval = 1.8f, AttackRange = 2.1f, PreferredRange = 1.8f, ProjectileSpeed = 0f,
+                    XP = 75f, Coins = 5, Score = 300, HoverHeight = 1.28f, Radius = 0.55f, ModelScale = 1.35f, Strafes = false, BurstCount = 1, MeleeRange = 1.9f, ColorHex = "#A855F7" },
+
+                new EnemyDef { Id = "zombie_spitter", DisplayName = "Zombie Spitter", Type = EnemyType.ZombieSpitter,
+                    MaxHealth = 85f, MoveSpeed = 1.15f, Damage = 13f, AttackInterval = 2.1f, AttackRange = 11f, PreferredRange = 6.5f, ProjectileSpeed = 9f,
+                    XP = 35f, Coins = 5, Score = 150, HoverHeight = 1.05f, Radius = 0.36f, ModelScale = 1.05f, Strafes = false, BurstCount = 1, MeleeRange = 1.5f, ColorHex = "#D4FF3A" }
             };
         }
 
