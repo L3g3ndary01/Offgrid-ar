@@ -12,7 +12,7 @@ All weapons, drones, sounds, visual effects and combat are fictional and virtual
 
 | Area | Status |
 | --- | --- |
-| Core game logic (economy, XP, marketplace, cases, save codec, combat math, missions, zone capture) | Written in pure C# and covered by automated tests: **1253 checks pass, 0 fail** |
+| Core game logic (economy, XP, marketplace, cases, save codec, combat math, missions, zone capture) | Written in pure C# and covered by automated tests: **1469 checks pass, 0 fail** |
 | Unity game code (AR, combat, AI, equipment, solo modes, UI, local multiplayer, editor tools) | Written and **compile-checked against API stubs** (`Tools/CompileCheck`), exit code 0 |
 | Unity Editor compile and Play Mode run | **Not verified yet** - Unity cannot be installed in the build environment used to write the code |
 | Android APK / AAB build | **Not built yet** - use the Unity menu command below on a machine with Unity 6000.3 + Android Build Support |
@@ -76,10 +76,11 @@ A safety briefing is shown before the first match. It tells players: do not run,
 ### Local multiplayer (no internet)
 * 1 host + up to 7 clients (8 players). Cross-platform by design: iPhone, Android, and iPhone <-> Android.
 * Connection: phone hotspot or local Wi-Fi router without internet.
-* Modes: Team Deathmatch (4 v 4, first to 30), Free For All (up to 8, first to 20), Capture the Zone (two teams, first to 150), Co-op Zombie Survival (up to 8, 10 waves), Co-op Mission (up to 8, team score 3000).
+* Modes: Team Deathmatch (4 v 4, first to 30), Free For All (up to 8, first to 20), Capture the Zone (two teams, first to 150), Co-op Zombie Survival (up to 8, 10 waves), Co-op Zombie Horde (up to 4, endless levels), Co-op Mission (up to 8, team score 3000).
+* **Zombie Horde (co-op, up to 4 players = 1 host + 3 clients):** endless levels of zombies (walkers, runners, spitters, brutes). Each level is harder than the last: more zombies, more health and more damage with no cap (speed grows to a playable limit). Downed players return when a level is cleared. No time limit. The run ends when all players are down; rewards pay for eliminations and levels cleared within the normal anti-farm caps. The room refuses a 5th player.
 * Host match, find nearby rooms (UDP broadcast discovery), join from the list, join by IP or room code, reconnect to the last address, 8-player lobby with names, teams, ready state, host match start, disconnect handling.
 * Host-authoritative simulation: the host resolves shots, damage, eliminations, grenades, enemies, objectives and scores; clients send input and render snapshots. Camera feeds are never transmitted.
-* **Precise PvP targeting:** each player body is a vertical capsule and the host picks the player nearest to the aim line. Shots lock on the player under the crosshair (0.72 m aim-assist band), so when two players stand close together the right one takes the damage and all pellets of a shot hit that same player. Hit feedback shows the damaged player's name. A small label under the crosshair shows the name of the hostile player (or the drone in solo and co-op modes) that the next shot will hit. See [Docs/MULTIPLAYER.md](Docs/MULTIPLAYER.md) section 2a.
+* **Precise PvP targeting:** each player body is a vertical capsule and the host picks the player nearest to the aim line. Shots lock on the player under the crosshair (0.72 m aim-assist band), so when two players stand close together the right one takes the damage and all pellets of a shot hit that same player. Hit feedback shows the damaged player's name. A small label under the crosshair shows the name of the hostile player (or the drone / zombie in solo and co-op modes) that the next shot will hit. See [Docs/MULTIPLAYER.md](Docs/MULTIPLAYER.md) section 2a.
 * Shared AR alignment: every player scans the same printed 20 x 20 cm OFFGRID marker (or places the field in front of themselves as a fallback), confirms quality and enters the battlefield.
 
 See [Docs/MULTIPLAYER.md](Docs/MULTIPLAYER.md) for architecture, ports and limits.
@@ -108,7 +109,7 @@ Assets/
     Core/Offgrid.Core.asmdef
 Packages/manifest.json           AR Foundation 6.3.5, ARCore 6.3.5, ARKit 6.3.5, NGO 2.7.0, Transport 2.7.5, Input System 1.20.2, XR Management 4.6.1
 ProjectSettings/ProjectVersion.txt   Unity 6000.3.0f1
-Tools/CoreTests/                 Offline test runner for Offgrid.Core (1253 checks)
+Tools/CoreTests/                 Offline test runner for Offgrid.Core (1469 checks)
 Tools/CompileCheck/              Compiles all game + editor scripts against API stubs (no Unity needed)
 Docs/                            Installation, testing, iOS signing, multiplayer limits, save limits, milestone log
 DEVELOPMENT_STATUS.md            Living status file
@@ -151,7 +152,7 @@ Requirements: .NET 8 SDK (in this workspace it is installed at `$HOME/.dotnet`).
 
 ```bash
 export PATH="$HOME/.dotnet:$PATH" DOTNET_ROOT="$HOME/.dotnet"
-# 1. Core game logic tests (1253 checks)
+# 1. Core game logic tests (1469 checks)
 dotnet run --project Tools/CoreTests/CoreTests.csproj -c Release
 # 2. Compile every game + editor script against API stubs
 dotnet build Tools/CompileCheck/CompileCheck.csproj -c Release

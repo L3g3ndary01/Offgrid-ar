@@ -227,9 +227,35 @@ namespace Offgrid.Game
             if (db != null && db.weapons != null && db.weapons.Count > 0 && db.enemies != null && db.enemies.Count > 0 &&
                 db.equipment != null && db.equipment.Count > 0 && db.cases != null && db.cases.Count > 0)
             {
+                EnsureDefaultEnemies(db);
                 return db;
             }
             return CreateRuntimeDefault();
+        }
+
+        /// <summary>
+        /// Adds default enemies that are missing from an older database asset (for example the Zombie Horde enemies),
+        /// so an existing project keeps working after an update without rebuilding the asset by hand.
+        /// </summary>
+        public static void EnsureDefaultEnemies(GameDatabase db)
+        {
+            if (db == null) return;
+            if (db.enemies == null) db.enemies = new List<EnemyDefinition>();
+            List<EnemyDef> defaults = GameDefaults.CreateEnemies();
+            for (int d = 0; d < defaults.Count; d++)
+            {
+                EnemyDef def = defaults[d];
+                bool found = false;
+                for (int i = 0; i < db.enemies.Count; i++)
+                {
+                    if (db.enemies[i] != null && db.enemies[i].id == def.Id) { found = true; break; }
+                }
+                if (found) continue;
+                var so = CreateInstance<EnemyDefinition>();
+                so.CopyFrom(def);
+                so.name = "Enemy_" + def.Id;
+                db.enemies.Add(so);
+            }
         }
 
         /// <summary>Builds an in-memory database from code defaults when no asset exists (for example in a raw checkout).</summary>

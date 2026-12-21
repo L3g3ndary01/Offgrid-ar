@@ -22,7 +22,7 @@ namespace Offgrid.Game
         private RectTransform _roomsContainer;
         private string _roomsSig = "";
         private Text _hostNote;
-        private readonly Button[] _modeBtns = new Button[5];
+        private readonly Button[] _modeBtns = new Button[6];
         private Button _diffBtn;
         private readonly Button[] _sizeBtns = new Button[3];
         private Text _modeDesc, _customSizeText;
@@ -57,9 +57,9 @@ namespace Offgrid.Game
 
         private static readonly GameMode[] HostModes =
         {
-            GameMode.TeamDeathmatch, GameMode.FreeForAll, GameMode.CaptureTheZone, GameMode.CoopZombieSurvival, GameMode.CoopMission
+            GameMode.TeamDeathmatch, GameMode.FreeForAll, GameMode.CaptureTheZone, GameMode.CoopZombieSurvival, GameMode.CoopZombieHorde, GameMode.CoopMission
         };
-        private static readonly string[] HostModeShort = { "TEAM DEATHMATCH", "FREE FOR ALL", "CAPTURE THE ZONE", "ZOMBIE SURVIVAL", "COOP MISSION" };
+        private static readonly string[] HostModeShort = { "TEAM DEATHMATCH", "FREE FOR ALL", "CAPTURE THE ZONE", "ZOMBIE SURVIVAL", "ZOMBIE HORDE", "COOP MISSION" };
         private static readonly string[] SizeNames = { "5 x 5 m", "8 x 8 m", "CUSTOM" };
 
         private MultiplayerSession Mp { get { return App != null ? App.Mp : null; } }
@@ -72,7 +72,7 @@ namespace Offgrid.Game
             UI = ui;
             Root = ViewKit.CreateRoot(layer, "Multiplayer");
             RectTransform root = Root;
-            ViewKit.TopBar(root, "MULTIPLAYER", "Local wireless play: 1 host + up to 7 clients. No internet or account needed.", ui, BackPressed, out _coinsText);
+            ViewKit.TopBar(root, "MULTIPLAYER", "Local wireless play: 1 host + up to 7 clients (Zombie Horde: up to 4 players). No internet or account needed.", ui, BackPressed, out _coinsText);
 
             BuildBrowser(root);
             BuildLobby(root);
@@ -117,12 +117,12 @@ namespace Offgrid.Game
 
             Text ml = UIKit.Label(left.transform, "ModeLabel", "GAME MODE", 22, UIKit.Dim, TextAnchor.MiddleLeft, FontStyle.Bold);
             UIKit.TopLeft(ViewKit.RectOf(ml), 28f, 244f, 400f, 28f);
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < HostModes.Length; i++)
             {
                 int idx = i;
-                float bx, bw, by;
-                if (i < 3) { bx = 28f + i * 279f; bw = 266f; by = 278f; }
-                else { bx = 28f + (i - 3) * 416f; bw = 408f; by = 350f; }
+                float bx = 28f + (i % 3) * 279f;
+                float bw = 266f;
+                float by = i < 3 ? 278f : 350f;
                 Button b = UIKit.Button(left.transform, "Mode" + i, HostModeShort[i], UIKit.Panel2, UIKit.Dim, delegate
                 {
                     _hostMode = HostModes[idx];
@@ -162,7 +162,7 @@ namespace Offgrid.Game
             _customSizeText = UIKit.Label(left.transform, "CustomSize", "", 21, UIKit.Muted, TextAnchor.UpperLeft, FontStyle.Normal, true);
             UIKit.TopLeft(ViewKit.RectOf(_customSizeText), 28f, 592f, 824f, 40f);
 
-            Text lhint = UIKit.Label(left.transform, "Hint", "1 host + up to 7 clients. Team modes: 4 v 4. Free For All, Zombie Survival and Coop Mission: up to 8 players.\nPorts: game 7777 (UDP), discovery 47777 (UDP).", 21, UIKit.Muted, TextAnchor.UpperLeft, FontStyle.Normal, true);
+            Text lhint = UIKit.Label(left.transform, "Hint", "1 host + up to 7 clients. Team modes: 4 v 4. Free For All, Zombie Survival and Coop Mission: up to 8 players. Zombie Horde: up to 4 players.\nPorts: game 7777 (UDP), discovery 47777 (UDP).", 21, UIKit.Muted, TextAnchor.UpperLeft, FontStyle.Normal, true);
             UIKit.TopLeft(ViewKit.RectOf(lhint), 28f, 648f, 824f, 84f);
 
             _hostBtn = UIKit.Button(left.transform, "Host", "HOST A ROOM", UIKit.Orange, Color.white, HostPressed, 38, new Color(1f, 0.75f, 0.4f, 1f));
@@ -530,7 +530,7 @@ namespace Offgrid.Game
             }
 
             // Host mode buttons
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < HostModes.Length; i++)
             {
                 bool active = HostModes[i] == _hostMode;
                 StyleTab(_modeBtns[i], active);
@@ -547,6 +547,7 @@ namespace Offgrid.Game
                     case GameMode.FreeForAll: _modeDesc.text = "FREE FOR ALL: every player for themselves, up to 8 players. First to " + MultiplayerSession.FfaKillTarget + " eliminations wins."; break;
                     case GameMode.CaptureTheZone: _modeDesc.text = "CAPTURE THE ZONE: two teams hold one zone in the middle of the field to earn points. First team to " + MultiplayerSession.ZonePointTarget + " points wins."; break;
                     case GameMode.CoopZombieSurvival: _modeDesc.text = "ZOMBIE SURVIVAL: up to 8 players fight together against waves of AI drones. Survive " + MultiplayerSession.CoopSurvivalWaves + " waves."; break;
+                    case GameMode.CoopZombieHorde: _modeDesc.text = "ZOMBIE HORDE: 4 players vs endless zombie levels. Each level adds more and stronger zombies. Downed players return after each level."; break;
                     default: _modeDesc.text = "COOP MISSION: up to 8 players work together to reach a team score of " + MultiplayerSession.CoopMissionScoreTarget + " before time runs out."; break;
                 }
             }
@@ -683,7 +684,7 @@ namespace Offgrid.Game
             }
 
             int count = snap.Players != null ? snap.Players.Count : 0;
-            if (_playersHead != null) _playersHead.text = "PLAYERS  " + count + " / " + MultiplayerSession.MaxPlayers;
+            if (_playersHead != null) _playersHead.text = "PLAYERS  " + count + " / " + MultiplayerSession.MaxPlayersForMode(snap.Mode);
             if (_lobbyStatus != null)
             {
                 string status = mp.StatusMessage ?? "";
@@ -721,7 +722,7 @@ namespace Offgrid.Game
 
             if (snap.Players == null) return;
             bool teamMode = MultiplayerSession.UsesTeams(snap.Mode);
-            for (int i = 0; i < snap.Players.Count && i < MultiplayerSession.MaxPlayers; i++)
+            for (int i = 0; i < snap.Players.Count && i < MultiplayerSession.MaxPlayersForMode(snap.Mode); i++)
             {
                 LobbyPlayerInfo p = snap.Players[i];
                 if (p == null) continue;

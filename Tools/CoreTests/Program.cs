@@ -46,6 +46,7 @@ namespace Offgrid.Core.Tests
                 Test("achievements", AchievementTests),
                 Test("daily_challenge", DailyChallengeTests),
                 Test("combat_math", CombatMathTests),
+                Test("zombie_horde", ZombieHordeTests),
                 Test("targeting", TargetingMathTests),
                 Test("mission_tracker", MissionTrackerTests),
                 Test("zone_capture", ZoneCaptureTests),
@@ -735,7 +736,126 @@ namespace Offgrid.Core.Tests
             }
             Equal(14, catalog.Weapons.Count, "weapon count");
             Equal(6, catalog.Equipment.Count, "equipment count");
-            Equal(4, catalog.Enemies.Count, "enemy count");
+            Equal(8, catalog.Enemies.Count, "enemy count");
+        }
+
+        private static void ZombieHordeTests()
+        {
+            var catalog = GameDefaults.CreateCatalog();
+            var config = catalog.Config;
+
+            // Catalog: one zombie def for each zombie enemy type.
+            string[] zombieIds = { "zombie_walker", "zombie_runner", "zombie_brute", "zombie_spitter" };
+            EnemyType[] zombieTypes = { EnemyType.ZombieWalker, EnemyType.ZombieRunner, EnemyType.ZombieBrute, EnemyType.ZombieSpitter };
+            for (int i = 0; i < zombieIds.Length; i++)
+            {
+                EnemyDef z = catalog.FindEnemy(zombieIds[i]);
+                Check(z != null, zombieIds[i] + " exists");
+                if (z == null) continue;
+                Check(z.Type == zombieTypes[i], zombieIds[i] + " type");
+                Check(CombatMath.IsZombieType(z.Type), zombieIds[i] + " is a zombie type");
+                Check(!string.IsNullOrEmpty(z.DisplayName), zombieIds[i] + " has a crosshair label name");
+                Check(z.MaxHealth > 0f && z.MoveSpeed > 0f && z.Damage > 0f && z.Radius > 0f, zombieIds[i] + " stats valid");
+                Check(z.HoverHeight >= 0.8f && z.HoverHeight <= 1.4f, zombieIds[i] + " body centre at torso height");
+                Check(z.MeleeRange > 1f && z.MeleeRange < 2.5f, zombieIds[i] + " melee range valid");
+            }
+            EnemyDef walker = catalog.FindEnemy("zombie_walker");
+            EnemyDef runner = catalog.FindEnemy("zombie_runner");
+            EnemyDef brute = catalog.FindEnemy("zombie_brute");
+            EnemyDef spitter = catalog.FindEnemy("zombie_spitter");
+            Check(!CombatMath.IsZombieType(EnemyType.ScoutDrone) && !CombatMath.IsZombieType(EnemyType.EliteDrone), "drones are not zombies");
+            if (walker != null && runner != null && brute != null && spitter != null)
+            {
+                Check(runner.MoveSpeed > walker.MoveSpeed, "runner is faster than walker");
+                Check(brute.MaxHealth > walker.MaxHealth && brute.Damage > walker.Damage, "brute is tougher and hits harder");
+                Check(spitter.AttackRange > walker.MeleeRange && spitter.ProjectileSpeed > 0f, "spitter attacks from range");
+            }
+
+            // Mode rules: Zombie Horde is co-op, endless, has no round timer and holds 4 players.
+            Check(GameModeRules.IsCoop(GameMode.CoopZombieHorde), "horde is co-op");
+            Check(GameModeRules.IsMultiplayer(GameMode.CoopZombieHorde), "horde is multiplayer");
+            Check(!GameModeRules.IsPvp(GameMode.CoopZombieHorde), "horde is not pvp");
+            Check(GameModeRules.IsEndless(GameMode.CoopZombieHorde), "horde is endless");
+            Check(!GameModeRules.UsesTeams(GameMode.CoopZombieHorde), "horde has no teams");
+            Check(!GameModeRules.HasRoundTimer(GameMode.CoopZombieHorde), "horde has no time limit");
+            Check(!GameModeRules.IsEndless(GameMode.CoopZombieSurvival), "zombie survival is not endless");
+            Equal(4, GameModeRules.MaxPlayers(GameMode.CoopZombieHorde), "horde room holds 4 players");
+            Equal(8, GameModeRules.MaxPlayers(GameMode.TeamDeathmatch), "tdm room holds 8");
+            Equal(8, GameModeRules.MaxPlayers(GameMode.FreeForAll), "ffa room holds 8");
+            Equal(8, GameModeRules.MaxPlayers(GameMode.CaptureTheZone), "zone room holds 8");
+            Equal(8, GameModeRules.MaxPlayers(GameMode.CoopZombieSurvival), "zombie survival room holds 8");
+            Equal(8, GameModeRules.MaxPlayers(GameMode.CoopMission), "coop mission room holds 8");
+            Check(RewardCalculator.IsMultiplayerMode(GameMode.CoopZombieHorde), "horde counts as multiplayer for rewards");
+            Check(RewardCalculator.IsSurvivalMode(GameMode.CoopZombieHorde), "horde counts as survival for best level stats");
+            Check(!RewardCalculator.IsMultiplayerMode(GameMode.Survival), "solo survival is not multiplayer");
+
+            // Every level has only zombies, grows in size, and unlocks stronger zombie types.
+            int previousCount = 0;
+            for (int wave = 1; wave <= 40; wave++)
+            {
+                var waveList = CombatMath.BuildWave(GameMode.CoopZombieHorde, wave);
+                Equal(CombatMath.ZombieHordeCount(wave), waveList.Count, "horde level " + wave + " size");
+                bool onlyZombies = true;
+                for (int i = 0; i < waveList.Count; i++) if (!CombatMath.IsZombieType(waveList[i])) onlyZombies = false;
+                Check(onlyZombies, "horde level " + wave + " has only zombies");
+                Check(waveList.Count >= previousCount, "horde level " + wave + " is not smaller than the last");
+                previousCount = waveList.Count;
+            }
+            var w1 = CombatMath.BuildWave(GameMode.CoopZombieHorde, 1);
+            Check(w1.Contains(EnemyType.ZombieWalker), "level 1 has walkers");
+            Check(!w1.Contains(EnemyType.ZombieRunner) && !w1.Contains(EnemyType.ZombieSpitter) && !w1.Contains(EnemyType.ZombieBrute), "level 1 has only walkers");
+            Check(CombatMath.BuildWave(GameMode.CoopZombieHorde, 2).Contains(EnemyType.ZombieRunner), "level 2 adds runners");
+            Check(CombatMath.BuildWave(GameMode.CoopZombieHorde, 3).Contains(EnemyType.ZombieSpitter), "level 3 adds spitters");
+            Check(CombatMath.BuildWave(GameMode.CoopZombieHorde, 5).Contains(EnemyType.ZombieBrute), "level 5 adds brutes");
+            Check(CombatMath.ZombieHordeCount(10) > CombatMath.ZombieHordeCount(5), "more zombies at level 10 than level 5");
+            Check(CombatMath.ZombieHordeCount(20) > CombatMath.ZombieHordeCount(10), "more zombies at level 20 than level 10");
+            Check(CombatMath.ZombieHordeCount(500) > CombatMath.ZombieHordeCount(25), "level size keeps growing up to the cap");
+            Equal(CombatMath.MaxZombieHordePerWave, CombatMath.ZombieHordeCount(500), "level size cap");
+            Check(CombatMath.ZombieHordeCount(0) == CombatMath.ZombieHordeCount(1), "level below 1 is treated as level 1");
+
+            // Endless difficulty: health and damage grow with no cap; speed grows to a playable limit.
+            if (walker != null)
+            {
+                int[] levels = { 1, 2, 5, 10, 25, 50, 100, 250 };
+                float prevHealth = 0f, prevDamage = 0f, prevSpeed = 0f;
+                for (int i = 0; i < levels.Length; i++)
+                {
+                    int lv = levels[i];
+                    float hp = CombatMath.HordeScaledHealth(walker, lv, 1, config);
+                    float dmg = CombatMath.HordeScaledDamage(walker, lv, 1, config);
+                    float spd = CombatMath.HordeScaledSpeed(walker, lv);
+                    Check(hp > prevHealth, "zombie health grows at level " + lv);
+                    Check(dmg > prevDamage, "zombie damage grows at level " + lv);
+                    Check(spd >= prevSpeed, "zombie speed does not drop at level " + lv);
+                    prevHealth = hp; prevDamage = dmg; prevSpeed = spd;
+                }
+                Check(Math.Abs(CombatMath.HordeScaledHealth(walker, 1, 1, config) - walker.MaxHealth) < 0.05f, "level 1 health is the base health on Veteran");
+                Check(CombatMath.HordeHealthMultiplier(200) > CombatMath.HordeHealthMultiplier(100), "health scaling never caps");
+                Check(CombatMath.HordeDamageMultiplier(200) > CombatMath.HordeDamageMultiplier(100), "damage scaling never caps");
+                Check(CombatMath.HordeSpeedMultiplier(500) <= 2.25f + 0.0001f, "speed scaling has a playable limit");
+                Check(CombatMath.HordeSpeedMultiplier(2) > CombatMath.HordeSpeedMultiplier(1), "zombies get faster after level 1");
+                Check(CombatMath.HordeScaledHealth(walker, 10, 2, config) > CombatMath.HordeScaledHealth(walker, 10, 0, config), "difficulty adds health in horde");
+                Check(CombatMath.HordeScaledDamage(walker, 10, 2, config) > CombatMath.HordeScaledDamage(walker, 10, 0, config), "difficulty adds damage in horde");
+            }
+
+            // Rewards: an endless run ends as a loss, pays for waves and eliminations and stores the best level.
+            var save = NewSave(catalog);
+            var run = new MatchResultInput
+            {
+                MatchId = "horde-1", Mode = GameMode.CoopZombieHorde, Difficulty = 0, Completed = true, Won = false,
+                Eliminations = 30, Deaths = 1, WavesCleared = 7, DurationSeconds = 300f, Score = 2600
+            };
+            var claim = RewardService.ClaimMatchRewards(save, run, catalog, Now);
+            Check(claim.Success, "horde rewards claimed: " + claim.Message);
+            Check(claim.Reward.Eligible, "horde run is eligible for rewards");
+            Equal(50 + 30 * 5 + 7 * 20, claim.Reward.TotalCoins, "horde reward total");
+            bool hasWinLine = false;
+            for (int i = 0; i < claim.Reward.Lines.Count; i++) if (claim.Reward.Lines[i].TxType == TransactionType.MatchWin) hasWinLine = true;
+            Check(!hasWinLine, "endless run has no victory bonus");
+            Equal(7, save.Stats.BestSurvivalWave, "horde best level saved as best survival wave");
+            Equal(1, save.Stats.MultiplayerMatches, "horde run counts as multiplayer");
+            var again = RewardService.ClaimMatchRewards(save, run, catalog, Now);
+            Check(!again.Success && again.Code == ResultCode.Duplicate, "horde rewards cannot be claimed twice");
         }
 
         private static void AimFromEye(float tx, float ty, float tz, out float dx, out float dy, out float dz)

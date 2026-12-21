@@ -93,7 +93,7 @@ dotnet run --project Tools/CoreTests/CoreTests.csproj -c Release
 dotnet build Tools/CompileCheck/CompileCheck.csproj -c Release
 ```
 Expected:
-* Core tests: `Checks passed: 1253, failed: 0`
+* Core tests: `Checks passed: 1469, failed: 0`
 * Compile check: `Build succeeded`, exit code 0.
 
 `Tools/CompileCheck/Stubs` contains stubs that mimic the APIs of Unity 6, AR Foundation 6.3, Netcode 2.7, Transport 2.7 and UnityEditor. This check catches C# errors without Unity, but it is **not** a substitute for compiling in Unity.

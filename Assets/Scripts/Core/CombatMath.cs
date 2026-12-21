@@ -8,6 +8,15 @@ namespace Offgrid.Core
     {
         public const int MaxEnemiesPerWave = 14;
 
+        /// <summary>Largest number of zombies in one Zombie Horde level. The level size grows to this value and then stays.</summary>
+        public const int MaxZombieHordePerWave = 60;
+
+        /// <summary>True for the zombie enemy types used in the endless Zombie Horde co-op mode.</summary>
+        public static bool IsZombieType(EnemyType type)
+        {
+            return type == EnemyType.ZombieWalker || type == EnemyType.ZombieRunner || type == EnemyType.ZombieBrute || type == EnemyType.ZombieSpitter;
+        }
+
         /// <summary>Weapon damage after range falloff. Returns 0 beyond maximum range.</summary>
         public static float EffectiveDamage(WeaponDef def, float distance)
         {
@@ -94,6 +103,52 @@ namespace Offgrid.Core
             return def.MoveSpeed * (1f + bonus);
         }
 
+        // ---- Zombie Horde (endless co-op mode). Health and damage have no cap, so every level is harder than the last.
+
+        public static float HordeHealthMultiplier(int wave)
+        {
+            if (wave < 1) wave = 1;
+            return 1f + 0.16f * (wave - 1);
+        }
+
+        public static float HordeDamageMultiplier(int wave)
+        {
+            if (wave < 1) wave = 1;
+            return 1f + 0.09f * (wave - 1);
+        }
+
+        /// <summary>Zombies get faster each level, up to 2.25x base speed so high levels stay playable.</summary>
+        public static float HordeSpeedMultiplier(int wave)
+        {
+            if (wave < 1) wave = 1;
+            return 1f + Math.Min(1.25f, 0.025f * (wave - 1));
+        }
+
+        /// <summary>Number of zombies in one Zombie Horde level. Grows every level up to MaxZombieHordePerWave.</summary>
+        public static int ZombieHordeCount(int wave)
+        {
+            if (wave < 1) wave = 1;
+            return Math.Min(MaxZombieHordePerWave, 5 + wave * 2);
+        }
+
+        public static float HordeScaledHealth(EnemyDef def, int wave, int difficulty, EconomyConfig config)
+        {
+            if (def == null) return 1f;
+            return (float)Math.Round(def.MaxHealth * HordeHealthMultiplier(wave) * DifficultyHealthMultiplier(config, difficulty), 1);
+        }
+
+        public static float HordeScaledDamage(EnemyDef def, int wave, int difficulty, EconomyConfig config)
+        {
+            if (def == null) return 0f;
+            return (float)Math.Round(def.Damage * HordeDamageMultiplier(wave) * DifficultyDamageMultiplier(config, difficulty), 1);
+        }
+
+        public static float HordeScaledSpeed(EnemyDef def, int wave)
+        {
+            if (def == null) return 0f;
+            return def.MoveSpeed * HordeSpeedMultiplier(wave);
+        }
+
         /// <summary>Deterministic enemy composition for a wave. The director spawns these in order, spaced over time.</summary>
         public static List<EnemyType> BuildWave(GameMode mode, int wave)
         {
@@ -103,6 +158,9 @@ namespace Offgrid.Core
             {
                 case GameMode.Elimination:
                     BuildEliminationWave(wave, list);
+                    return list;
+                case GameMode.CoopZombieHorde:
+                    BuildZombieHordeWave(wave, list);
                     return list;
                 case GameMode.DroneSurvival:
                 case GameMode.CoopZombieSurvival:
@@ -151,6 +209,56 @@ namespace Offgrid.Core
             for (int i = 0; i < heavy; i++) list.Add(EnemyType.HeavyDrone);
             for (int i = 0; i < elite; i++) list.Add(EnemyType.EliteDrone);
             if (list.Count > MaxEnemiesPerWave) list.RemoveRange(MaxEnemiesPerWave, list.Count - MaxEnemiesPerWave);
+        }
+
+        /// <summary>
+        /// Endless Zombie Horde level: walkers from level 1, runners from level 2, spitters from level 3 and brutes from level 5.
+        /// The level size grows every level. Special zombies are spread through the level.
+        /// </summary>
+        private static void BuildZombieHordeWave(int wave, List<EnemyType> list)
+        {
+            int total = ZombieHordeCount(wave);
+            int brutes = wave >= 5 ? Math.Min(total / 4, 1 + (wave - 5) / 3) : 0;
+            int spitters = wave >= 3 ? Math.Min(total / 3, 1 + (wave - 3) / 2) : 0;
+            int runners = wave >= 2 ? Math.Min(total - brutes - spitters, 1 + wave) : 0;
+            if (runners < 0) runners = 0;
+            int walkers = total - runners - spitters - brutes;
+            if (walkers < 0) walkers = 0;
+
+            var specials = new List<EnemyType>();
+            for (int i = 0; i < spitters; i++) specials.Add(EnemyType.ZombieSpitter);
+            for (int i = 0; i < brutes; i++) specials.Add(EnemyType.ZombieBrute);
+
+            int basics = walkers + runners;
+            int specialEvery = specials.Count > 0 ? Math.Max(1, basics / (specials.Count + 1)) : int.MaxValue;
+            int w = walkers, r = runners, sp = 0, sinceSpecial = 0;
+            while (w > 0 || r > 0 || sp < specials.Count)
+            {
+                if (sp < specials.Count && (sinceSpecial >= specialEvery || (w == 0 && r == 0)))
+                {
+                    list.Add(specials[sp++]);
+                    sinceSpecial = 0;
+                    continue;
+                }
+                // Every third basic zombie is a runner while runners remain.
+                int placed = (walkers - w) + (runners - r);
+                if (w > 0 && (r == 0 || placed % 3 != 2))
+                {
+                    list.Add(EnemyType.ZombieWalker);
+                    w--;
+                }
+                else if (r > 0)
+                {
+                    list.Add(EnemyType.ZombieRunner);
+                    r--;
+                }
+                else
+                {
+                    list.Add(EnemyType.ZombieWalker);
+                    w--;
+                }
+                sinceSpecial++;
+            }
         }
 
         private static void BuildEliminationWave(int wave, List<EnemyType> list)

@@ -272,6 +272,12 @@ namespace Offgrid.Game
                     CreatePart(PrimitiveType.Cube, "PlateL", t, new Vector3(-0.46f * s, 0, 0), new Vector3(0.08f, 0.5f, 0.6f) * s, Vector3.zero, dark);
                     CreatePart(PrimitiveType.Cube, "PlateR", t, new Vector3(0.46f * s, 0, 0), new Vector3(0.08f, 0.5f, 0.6f) * s, Vector3.zero, dark);
                     break;
+                case EnemyType.ZombieWalker:
+                case EnemyType.ZombieRunner:
+                case EnemyType.ZombieBrute:
+                case EnemyType.ZombieSpitter:
+                    BuildZombie(t, type, s, accent);
+                    break;
                 default:
                     CreatePart(PrimitiveType.Sphere, "Body", t, Vector3.zero, new Vector3(0.7f, 0.56f, 0.74f) * s, Vector3.zero, dark);
                     CreatePart(PrimitiveType.Cylinder, "Ring", t, Vector3.zero, new Vector3(0.72f, 0.045f, 0.72f) * s, new Vector3(90, 0, 0), glow);
@@ -291,6 +297,73 @@ namespace Offgrid.Game
             Material fillMat = MaterialFactory.UnlitInstance(new Color(0.24f, 0.86f, 0.52f, 1f));
             Transform fill = CreatePart(PrimitiveType.Cube, "HealthFill", t, new Vector3(0, barY, -0.012f), new Vector3(barWidth, 0.038f, 0.02f), Vector3.zero, fillMat);
             return root;
+        }
+
+        /// <summary>
+        /// Humanoid zombie built from primitives. The model root is at torso height, so the legs go below the root
+        /// and the feet stand on the floor when the enemy root is at its HoverHeight.
+        /// </summary>
+        private static void BuildZombie(Transform t, EnemyType type, float s, Color accent)
+        {
+            Material skin = MaterialFactory.Lit(new Color(0.36f, 0.47f, 0.32f, 1f));
+            Material cloth = MaterialFactory.Lit(new Color(0.17f, 0.2f, 0.23f, 1f));
+            Material glow = MaterialFactory.Lit(accent, 2.6f);
+            Material eye = MaterialFactory.Unlit(accent);
+            bool brute = type == EnemyType.ZombieBrute;
+            bool runner = type == EnemyType.ZombieRunner;
+            bool spitter = type == EnemyType.ZombieSpitter;
+            float w = brute ? 1.25f : (runner ? 0.86f : 1f);
+
+            // Legs: feet reach the floor about 0.95 * s below the root. Runner legs are in a stride.
+            CreatePart(PrimitiveType.Cube, "LegL", t, new Vector3(-0.13f * w * s, -0.47f * s, runner ? 0.14f * s : 0f), new Vector3(0.17f * w, 0.94f, 0.2f) * s, new Vector3(runner ? -16f : 0f, 0f, 0f), cloth);
+            CreatePart(PrimitiveType.Cube, "LegR", t, new Vector3(0.13f * w * s, -0.47f * s, runner ? -0.14f * s : 0f), new Vector3(0.17f * w, 0.94f, 0.2f) * s, new Vector3(runner ? 16f : 0f, 0f, 0f), cloth);
+
+            // Torso with a torn shirt and bare shoulders.
+            CreatePart(PrimitiveType.Cube, "Torso", t, new Vector3(0f, 0.02f * s, 0f), new Vector3(0.52f * w, 0.64f, 0.32f) * s, new Vector3(runner ? 12f : 0f, 0f, brute ? 5f : 0f), cloth);
+            CreatePart(PrimitiveType.Cube, "Tear", t, new Vector3(0f, 0.14f * s, 0.17f * s), new Vector3(0.34f * w, 0.26f, 0.04f) * s, new Vector3(0f, 0f, brute ? 12f : 145f), skin);
+            CreatePart(PrimitiveType.Cube, "ShoulderL", t, new Vector3(-0.3f * w * s, 0.28f * s, 0f), new Vector3(0.16f * w, 0.18f, 0.24f) * s, Vector3.zero, skin);
+            CreatePart(PrimitiveType.Cube, "ShoulderR", t, new Vector3(0.3f * w * s, 0.28f * s, 0f), new Vector3(0.16f * w, 0.18f, 0.24f) * s, Vector3.zero, skin);
+
+            // Head, jaw and glowing eyes.
+            float headY = (brute ? 0.5f : 0.56f) * s;
+            CreatePart(PrimitiveType.Sphere, "Head", t, new Vector3(0f, headY, 0.03f * s), new Vector3(0.32f, 0.34f, 0.32f) * s, Vector3.zero, skin);
+            CreatePart(PrimitiveType.Cube, "Jaw", t, new Vector3(0f, headY - 0.12f * s, 0.13f * s), new Vector3(0.2f, 0.1f, 0.12f) * s, new Vector3(8f, 0f, 0f), cloth);
+            CreatePart(PrimitiveType.Sphere, "EyeL", t, new Vector3(-0.07f * s, headY + 0.03f * s, 0.17f * s), new Vector3(0.06f, 0.05f, 0.04f) * s, Vector3.zero, eye);
+            CreatePart(PrimitiveType.Sphere, "EyeR", t, new Vector3(0.07f * s, headY + 0.03f * s, 0.17f * s), new Vector3(0.06f, 0.05f, 0.04f) * s, Vector3.zero, eye);
+
+            if (spitter)
+            {
+                // Bloated acid belly, glowing sac on the back and short arms.
+                CreatePart(PrimitiveType.Sphere, "Belly", t, new Vector3(0f, -0.04f * s, 0.16f * s), new Vector3(0.52f, 0.5f, 0.46f) * s, Vector3.zero, glow);
+                CreatePart(PrimitiveType.Sphere, "Sac", t, new Vector3(0f, 0.4f * s, -0.14f * s), new Vector3(0.3f, 0.3f, 0.26f) * s, Vector3.zero, eye);
+                CreatePart(PrimitiveType.Cube, "ArmL", t, new Vector3(-0.3f * w * s, 0.02f * s, 0.12f * s), new Vector3(0.11f, 0.11f, 0.44f) * s, new Vector3(0f, -18f, 0f), skin);
+                CreatePart(PrimitiveType.Cube, "ArmR", t, new Vector3(0.3f * w * s, 0.02f * s, 0.12f * s), new Vector3(0.11f, 0.11f, 0.44f) * s, new Vector3(0f, 18f, 0f), skin);
+            }
+            else
+            {
+                // Arms stretched forward to grab the players.
+                float armLen = brute ? 0.82f : 0.74f;
+                float armReach = brute ? 0.34f : 0.3f;
+                float armTilt = brute ? 4f : (runner ? 10f : 0f);
+                CreatePart(PrimitiveType.Cube, "ArmL", t, new Vector3(-0.33f * w * s, 0.14f * s, armReach * s), new Vector3(0.13f * w, 0.13f, armLen) * s, new Vector3(armTilt, -6f, 0f), skin);
+                CreatePart(PrimitiveType.Cube, "ArmR", t, new Vector3(0.33f * w * s, 0.14f * s, armReach * s), new Vector3(0.13f * w, 0.13f, armLen) * s, new Vector3(armTilt, 6f, 0f), skin);
+                CreatePart(PrimitiveType.Cube, "HandL", t, new Vector3(-0.35f * w * s, 0.12f * s, (armReach + armLen * 0.5f) * s), new Vector3(0.16f * w, 0.16f, 0.14f) * s, Vector3.zero, glow);
+                CreatePart(PrimitiveType.Cube, "HandR", t, new Vector3(0.35f * w * s, 0.12f * s, (armReach + armLen * 0.5f) * s), new Vector3(0.16f * w, 0.16f, 0.14f) * s, Vector3.zero, glow);
+            }
+
+            if (brute)
+            {
+                // Heavy shoulder pads and a back spike.
+                CreatePart(PrimitiveType.Cube, "PadL", t, new Vector3(-0.36f * s, 0.34f * s, 0f), new Vector3(0.24f, 0.16f, 0.36f) * s, new Vector3(0f, 0f, -14f), glow);
+                CreatePart(PrimitiveType.Cube, "PadR", t, new Vector3(0.36f * s, 0.34f * s, 0f), new Vector3(0.24f, 0.16f, 0.36f) * s, new Vector3(0f, 0f, 14f), glow);
+                CreatePart(PrimitiveType.Cube, "Spike", t, new Vector3(0f, 0.26f * s, -0.24f * s), new Vector3(0.1f, 0.34f, 0.16f) * s, new Vector3(-24f, 0f, 0f), MaterialFactory.Lit(DarkMetal));
+            }
+            if (runner || brute)
+            {
+                // Glowing veins mark the stronger zombies.
+                CreatePart(PrimitiveType.Cube, "VeinL", t, new Vector3(-0.2f * w * s, 0.08f * s, 0.165f * s), new Vector3(0.05f, 0.3f, 0.02f) * s, new Vector3(0f, 0f, 18f), glow);
+                CreatePart(PrimitiveType.Cube, "VeinR", t, new Vector3(0.2f * w * s, 0.08f * s, 0.165f * s), new Vector3(0.05f, 0.3f, 0.02f) * s, new Vector3(0f, 0f, -18f), glow);
+            }
         }
 
         // ------------------------------------------------------------------ equipment visuals

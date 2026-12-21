@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using Offgrid.Core;
 using Offgrid.Game;
 using UnityEditor;
 using UnityEditor.Build;
@@ -170,7 +172,11 @@ namespace Offgrid.EditorTools
         private static bool EnsureDatabase(bool force)
         {
             GameDatabase existing = AssetDatabase.LoadAssetAtPath<GameDatabase>(DatabaseAssetPath);
-            if (existing != null && !force) return false;
+            if (existing != null && !force)
+            {
+                SyncMissingDefaultEnemies(existing);
+                return false;
+            }
             if (existing != null) AssetDatabase.DeleteAsset(DatabaseAssetPath);
 
             GameDatabase db = GameDatabase.CreateRuntimeDefault();
@@ -203,6 +209,30 @@ namespace Offgrid.EditorTools
             }
             EditorUtility.SetDirty(db);
             return true;
+        }
+
+        /// <summary>Adds default enemies that are missing from an older database asset (for example the Zombie Horde enemies).</summary>
+        private static void SyncMissingDefaultEnemies(GameDatabase db)
+        {
+            if (db == null) return;
+            if (db.enemies == null) db.enemies = new List<EnemyDefinition>();
+            bool changed = false;
+            foreach (var def in GameDefaults.CreateEnemies())
+            {
+                bool found = false;
+                for (int i = 0; i < db.enemies.Count; i++)
+                {
+                    if (db.enemies[i] != null && db.enemies[i].id == def.Id) { found = true; break; }
+                }
+                if (found) continue;
+                var so = ScriptableObject.CreateInstance<EnemyDefinition>();
+                so.CopyFrom(def);
+                so.name = "Enemy_" + def.Id;
+                AssetDatabase.AddObjectToAsset(so, db);
+                db.enemies.Add(so);
+                changed = true;
+            }
+            if (changed) EditorUtility.SetDirty(db);
         }
 
         private static bool EnsureMarkerTexture()

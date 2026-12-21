@@ -29,9 +29,10 @@ Local multiplayer is fully offline. One phone is the **host** and up to **seven*
 | Free For All | Host + up to 7 | none | First player to 20 eliminations, or highest score after 300 s |
 | Capture the Zone | Host + up to 7 (max 4 v 4) | ALPHA vs BRAVO | Hold the central zone to earn points; first team to 150 points |
 | Co-op Zombie Survival | Host + up to 7 | one team | Survive 10 waves of AI drones |
+| Co-op Zombie Horde (endless) | Host + up to 3 (4 players) | one team | Endless levels of zombies; each level is harder than the last. Ends when all players are down |
 | Co-op Mission | Host + up to 7 | one team | Reach team score 3000 before 300 s run out |
 
-Team modes need at least one player on each team; the host sees a reason if this is not true. Respawn delay is 3.5 seconds in PvP modes. Up to 10 AI enemies are active at once in co-op modes.
+Team modes need at least one player on each team; the host sees a reason if this is not true. Respawn delay is 3.5 seconds in PvP modes. Up to 10 AI enemies are active at once in co-op modes (Zombie Horde: up to 16). The Zombie Horde room holds 4 players (host + 3 clients); join approval refuses a 5th player with "The room is full (4 players)." All other multiplayer rooms hold 8 players.
 
 ## 2a. Precise target selection (two players close together)
 
@@ -44,10 +45,32 @@ PvP shots are hit-scan and host-authoritative. Target selection uses the body ax
 * Two players side by side: the one nearer the aim line takes the hit. Two players in one line: the nearer one blocks and takes the hit.
 * A small label under the crosshair shows the name of the hostile player that the next shot will hit. It uses the same aim test and **0.72 m** lock radius as the shot hint, so the label matches the player that receives the damage. Teammates and dead players are never shown.
 * The hit confirmation in the HUD shows the damaged player's name (`HIT <name>` / `ELIMINATED <name>`), so you can see that the correct player got the damage.
-* In solo modes and in co-op multiplayer modes (Co-op Zombie Survival, Co-op Mission) the same label shows the name of the enemy drone (for example `SCOUT DRONE`) under the crosshair. In co-op modes the label uses the same sphere test, hit radius and range as the host's co-op shot test, so it matches the drone that receives the damage. On a client device it uses the latest host position sent over the network.
+* In solo modes and in co-op multiplayer modes (Co-op Zombie Survival, Co-op Zombie Horde, Co-op Mission) the same label shows the name of the enemy drone or zombie (for example `SCOUT DRONE` or `ZOMBIE WALKER`) under the crosshair. In co-op modes the label uses the same sphere test, hit radius and range as the host's co-op shot test, so it matches the enemy that receives the damage. On a client device it uses the latest host position sent over the network.
 * Free For All: every other player is a valid target. Team modes: players on your own team are never targets.
 * The rules are in `Assets/Scripts/Core/TargetingMath.cs` and covered by automated tests (`targeting` in `Tools/CoreTests`).
 * Spawn points are unchanged; players can still stand close together. If the crosshair is exactly between two bodies at the same distance, the nearer one wins. Move the crosshair slightly toward the player you want.
+
+## 2b. Zombie Horde (endless co-op, 4 players)
+
+Zombie Horde is cooperative, for 1 to 4 players (host + up to 3 clients). Select **ZOMBIE HORDE** on the host screen. All players are on one team against zombies.
+
+* **Endless levels:** there is no final level and no time limit. Level 1 starts after the match starts. When every zombie of a level is dead, the host shows `LEVEL n CLEARED`, waits 2.4 s and starts level `n + 1`. The level number has no maximum.
+* **Every level is harder:**
+  * More zombies: level size is `min(60, 5 + 2 * level)` (level 1: 7, level 5: 15, level 10: 25, level 20: 45, level 28+: 60).
+  * More health, no cap: zombie health multiplier is `1 + 0.16 * (level - 1)`. At level 50 a zombie has about 8.8x its base health.
+  * More damage, no cap: zombie damage multiplier is `1 + 0.09 * (level - 1)`. At level 50 a zombie hits for about 5.4x its base damage.
+  * More speed, to a limit: speed multiplier is `1 + min(1.25, 0.025 * (level - 1))`, so speed stops at 2.25x base after about level 51.
+  * The room difficulty (Recruit / Veteran / Elite) multiplies zombie health and damage as in the other modes. Elite is the hardest.
+* **Zombie types:**
+  * `ZOMBIE WALKER` (from level 1): slow melee zombie. Base 75 health, 11 damage.
+  * `ZOMBIE RUNNER` (from level 2): fast, weak melee zombie. Base 42 health, 8 damage.
+  * `ZOMBIE SPITTER` (from level 3): stays at range and fires acid projectiles. Base 85 health, 13 damage.
+  * `ZOMBIE BRUTE` (from level 5): slow, tough melee zombie. Base 420 health, 30 damage.
+  * Special zombies are spread through the level. Up to 16 zombies are alive at once; the rest spawn every 0.3 s as slots free up.
+* **Downed players:** when a player's health reaches 0, that player is down and cannot shoot. If at least one player is still up and the level is cleared, every downed player returns at a spawn point with full health. If all players are down at the same time, the match ends.
+* **HUD:** the objective line shows `ZOMBIE HORDE  |  LEVEL n  |  Zombies left k  |  Alive a/b`. A banner shows `LEVEL n` and `LEVEL n CLEARED`. The crosshair label shows the zombie name under the crosshair.
+* **Results and rewards:** the run is a completed match without a victory bonus. Rewards pay match complete, eliminations and levels cleared, with the same per-match caps as other modes (50 paid eliminations, 30 paid levels, 1200 coins, 3000 XP). The best level reached is saved as the best survival wave in the profile.
+* **Implementation:** the host runs the normal co-op enemy simulation (`SimEnemies`, `SpawnSimEnemy`, `ServerHandleFire`) and sends enemies as `NetEnemy` objects. Wave lists come from `CombatMath.BuildWave(GameMode.CoopZombieHorde, level)` and stats from `CombatMath.HordeScaledHealth/Damage/Speed`. Room capacity comes from `GameModeRules.MaxPlayers(GameMode.CoopZombieHorde)` (4). Covered by the `zombie_horde` group in `Tools/CoreTests`.
 
 ## 3. Lobby flow
 
@@ -63,7 +86,7 @@ PvP shots are hit-scan and host-authoritative. Target selection uses the body ax
 After a match, **MAIN MENU** leaves the room. A host or client can then create or join a new room without restarting the app.
 
 ## 4. Match configuration (host)
-* **Modes:** Team Deathmatch, Free For All, Capture the Zone, Zombie Survival, Co-op Mission.
+* **Modes:** Team Deathmatch, Free For All, Capture the Zone, Zombie Survival, Zombie Horde (4 players), Co-op Mission.
 * **Difficulty:** Recruit, Veteran, Elite (enemy health/damage and reward multipliers follow the solo difficulty table).
 * **Field size:** 5 x 5 m (small multiplayer), 8 x 8 m (large multiplayer), or CUSTOM (value from Settings > Battlefield, 2-10 m per side).
 * **Room name:** up to 20 characters; the room code is a 4-character code generated by the host.

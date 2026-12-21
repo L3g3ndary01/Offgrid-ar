@@ -39,7 +39,7 @@ namespace Offgrid.Game
     /// <summary>
     /// LAN multiplayer session: hosting, discovery, manual join, lobby, shared AR alignment and the
     /// host-authoritative match simulation for TDM (4v4), FFA (up to 8), Capture the Zone, Co-op Zombie
-    /// Survival and Co-op Missions. Transport is Unity Transport on port 7777. Discovery is separate.
+    /// Survival, the endless 4-player Zombie Horde mode and Co-op Missions. Transport is Unity Transport on port 7777. Discovery is separate.
     /// </summary>
     public sealed class MultiplayerSession : MonoBehaviour
     {
@@ -55,6 +55,10 @@ namespace Offgrid.Game
         public const float RoundSeconds = 300f;
         public const float RespawnSeconds = 3.5f;
         public const int MaxConcurrentEnemies = 10;
+        /// <summary>Zombie Horde: up to 16 zombies alive at the same time (4 players share the horde).</summary>
+        public const int HordeMaxConcurrentEnemies = 16;
+        /// <summary>Zombie Horde: seconds between zombie spawns inside a level.</summary>
+        public const float HordeSpawnSpacing = 0.3f;
         private const ulong HostClientId = 0UL;
         private const ulong Nobody = ulong.MaxValue;
 
@@ -260,22 +264,28 @@ namespace Offgrid.Game
 
         private static bool IsPvpMode(GameMode mode)
         {
-            return mode == GameMode.TeamDeathmatch || mode == GameMode.FreeForAll || mode == GameMode.CaptureTheZone;
+            return GameModeRules.IsPvp(mode);
         }
 
         private static bool IsCoopMode(GameMode mode)
         {
-            return mode == GameMode.CoopZombieSurvival || mode == GameMode.CoopMission;
+            return GameModeRules.IsCoop(mode);
         }
 
         public static bool IsMultiplayerMode(GameMode mode)
         {
-            return IsPvpMode(mode) || IsCoopMode(mode);
+            return GameModeRules.IsMultiplayer(mode);
         }
 
         public static bool UsesTeams(GameMode mode)
         {
-            return mode == GameMode.TeamDeathmatch || mode == GameMode.CaptureTheZone;
+            return GameModeRules.UsesTeams(mode);
+        }
+
+        /// <summary>Room capacity for a mode: 4 players in Zombie Horde (1 host + 3 clients), 8 in the other multiplayer modes.</summary>
+        public static int MaxPlayersForMode(GameMode mode)
+        {
+            return GameModeRules.MaxPlayers(mode);
         }
 
         public static string ModeDisplayName(GameMode mode)
@@ -285,6 +295,7 @@ namespace Offgrid.Game
                 case GameMode.TeamDeathmatch: return "Team Deathmatch (4 v 4)";
                 case GameMode.FreeForAll: return "Free For All";
                 case GameMode.CoopZombieSurvival: return "Zombie / Drone Survival";
+                case GameMode.CoopZombieHorde: return "Zombie Horde (4 players, endless)";
                 case GameMode.CoopMission: return "Cooperative Mission";
                 case GameMode.CaptureTheZone: return "Capture The Zone";
             }
@@ -411,7 +422,7 @@ namespace Offgrid.Game
                 Mode = (int)_lobbyMode,
                 Difficulty = _lobbyDifficulty,
                 Players = _sim.Count,
-                MaxPlayers = MaxPlayers,
+                MaxPlayers = MaxPlayersForMode(_lobbyMode),
                 FieldWidth = _lobbyFieldW,
                 FieldDepth = _lobbyFieldD
             };
@@ -587,10 +598,11 @@ namespace Offgrid.Game
                 response.Reason = "Version mismatch. Both devices need the same game version.";
                 return;
             }
-            if (_sim.Count >= MaxPlayers || _netPlayers.Count >= MaxPlayers)
+            int capacity = MaxPlayersForMode(_lobbyMode);
+            if (_sim.Count >= capacity || _netPlayers.Count >= capacity)
             {
                 response.Approved = false;
-                response.Reason = "The room is full (8 players).";
+                response.Reason = "The room is full (" + capacity + " players).";
                 return;
             }
             response.Approved = true;
@@ -928,7 +940,7 @@ namespace Offgrid.Game
                 Difficulty = _matchActive ? _matchDifficulty : _lobbyDifficulty,
                 FieldWidth = _matchActive ? _matchFieldW : _lobbyFieldW,
                 FieldDepth = _matchActive ? _matchFieldD : _lobbyFieldD,
-                MaxPlayers = MaxPlayers,
+                MaxPlayers = MaxPlayersForMode(_matchActive ? _matchMode : _lobbyMode),
                 Message = StatusMessage
             };
             for (int i = 0; i < _simOrder.Count; i++)
@@ -1054,7 +1066,7 @@ namespace Offgrid.Game
             _spawnedCounter = 0;
 
             bool pvp = IsPvpMode(_matchMode);
-            _roundTimeLeft = _matchMode == GameMode.CoopZombieSurvival ? 0f : RoundSeconds;
+            _roundTimeLeft = GameModeRules.HasRoundTimer(_matchMode) ? RoundSeconds : 0f;
 
             int[] teamSlots = new int[2];
             for (int i = 0; i < _simOrder.Count; i++)
@@ -1131,7 +1143,7 @@ namespace Offgrid.Game
             LocalCombatActive = false;
             State = MpState.InMatch;
             MatchObjectiveText = cfg.ObjectiveText ?? "";
-            MatchTimeLeft = cfg.Mode == GameMode.CoopZombieSurvival ? 0f : RoundSeconds;
+            MatchTimeLeft = GameModeRules.HasRoundTimer(cfg.Mode) ? RoundSeconds : 0f;
             _app.BeginMultiplayerMatch(cfg);
             if (_app.Weapons != null) _app.Weapons.ShotObserver = OnLocalShot;
             if (_app.PlayerCombat != null)
@@ -1534,6 +1546,14 @@ namespace Offgrid.Game
             return def != null ? Mathf.Max(0.36f, def.Radius * 1.3f) : 0.36f;
         }
 
+        /// <summary>Height of an enemy's body centre. Rusher drones fly low; zombies stand on the ground at torso height.</summary>
+        private static float EnemyHover(EnemyDef def, bool rusher)
+        {
+            if (def == null) return 1f;
+            if (CombatMath.IsZombieType(def.Type)) return def.HoverHeight;
+            return rusher ? def.HoverHeight * 0.55f : def.HoverHeight;
+        }
+
         private void PushPlayerVars(SimPlayer sp)
         {
             if (sp == null || sp.Net == null) return;
@@ -1664,6 +1684,17 @@ namespace Offgrid.Game
                     return "CAPTURE THE ZONE  |  BLUE " + Mathf.FloorToInt(_zonePoints0) + "/" + ZonePointTarget + "   ORANGE " + Mathf.FloorToInt(_zonePoints1) + "/" + ZonePointTarget + "  |  Zone: " + ZoneStateText() + "  |  " + TimeText();
                 case GameMode.CoopZombieSurvival:
                     return "ZOMBIE SURVIVAL  |  Wave " + Mathf.Max(1, _wave) + "/" + CoopSurvivalWaves + "  |  Drones " + _simEnemies.Count + "  |  " + TimeText();
+                case GameMode.CoopZombieHorde:
+                {
+                    int alive = 0, players = 0;
+                    foreach (KeyValuePair<ulong, SimPlayer> kv in _sim)
+                    {
+                        if (!kv.Value.InMatch) continue;
+                        players++;
+                        if (kv.Value.Alive) alive++;
+                    }
+                    return "ZOMBIE HORDE  |  LEVEL " + Mathf.Max(1, _wave) + "  |  Zombies left " + (_simEnemies.Count + _spawnQueue.Count) + "  |  Alive " + alive + "/" + players;
+                }
                 case GameMode.CoopMission:
                     return "COOPERATIVE MISSION  |  Team score " + CoopTeamScore() + "/" + CoopMissionScoreTarget + "  |  Wave " + Mathf.Max(1, _wave) + "  |  " + TimeText();
             }
@@ -1699,14 +1730,17 @@ namespace Offgrid.Game
         {
             _wave = wave;
             _spawnQueue.Clear();
-            _spawnQueue.AddRange(CombatMath.BuildWave(_matchMode == GameMode.CoopZombieSurvival ? GameMode.DroneSurvival : GameMode.Survival, wave));
+            bool horde = _matchMode == GameMode.CoopZombieHorde;
+            GameMode waveMode = horde ? GameMode.CoopZombieHorde : (_matchMode == GameMode.CoopZombieSurvival ? GameMode.DroneSurvival : GameMode.Survival);
+            _spawnQueue.AddRange(CombatMath.BuildWave(waveMode, wave));
             _waveActive = true;
-            _spawnTimer = 0.6f;
-            PushEventAll(new NetEvent { Kind = "banner", Text = "WAVE " + wave });
+            _spawnTimer = horde ? HordeSpawnSpacing : 0.6f;
+            PushEventAll(new NetEvent { Kind = "banner", Text = (horde ? "LEVEL " : "WAVE ") + wave });
         }
 
         private void SimEnemies(float dt)
         {
+            bool horde = _matchMode == GameMode.CoopZombieHorde;
             if (!_waveActive)
             {
                 _interWaveTimer -= dt;
@@ -1714,16 +1748,18 @@ namespace Offgrid.Game
                 return;
             }
 
-            // spawn from the queue
-            if (_spawnQueue.Count > 0 && _simEnemies.Count < MaxConcurrentEnemies)
+            // spawn from the queue. Zombie Horde allows more zombies alive at once and spawns them faster.
+            int maxConcurrent = horde ? HordeMaxConcurrentEnemies : MaxConcurrentEnemies;
+            float spacing = horde ? HordeSpawnSpacing : 0.55f;
+            if (_spawnQueue.Count > 0 && _simEnemies.Count < maxConcurrent)
             {
                 _spawnTimer -= dt;
                 int guard = 0;
-                while (_spawnTimer <= 0f && _spawnQueue.Count > 0 && _simEnemies.Count < MaxConcurrentEnemies && guard < 3)
+                while (_spawnTimer <= 0f && _spawnQueue.Count > 0 && _simEnemies.Count < maxConcurrent && guard < 3)
                 {
                     SpawnSimEnemy(_spawnQueue[0]);
                     _spawnQueue.RemoveAt(0);
-                    _spawnTimer += 0.55f;
+                    _spawnTimer += spacing;
                     guard++;
                 }
             }
@@ -1797,11 +1833,12 @@ namespace Offgrid.Game
                             }
                         }
                     }
-                    e.Hover = e.Rusher ? e.Def.HoverHeight * 0.55f : e.Def.HoverHeight;
+                    e.Hover = EnemyHover(e.Def, e.Rusher);
                 }
                 e.Pos.x = Mathf.Clamp(e.Pos.x, -halfW + 0.45f, halfW - 0.45f);
                 e.Pos.z = Mathf.Clamp(e.Pos.z, -halfD + 0.45f, halfD - 0.45f);
-                e.Pos.y = e.Hover + Mathf.Sin(e.Age * 2.1f + e.Phase) * 0.1f;
+                float bob = e.Def != null && CombatMath.IsZombieType(e.Def.Type) ? 0.03f : 0.1f;
+                e.Pos.y = e.Hover + Mathf.Sin(e.Age * 2.1f + e.Phase) * bob;
                 e.Net.Pos.Value = e.Pos;
                 e.Net.Yaw.Value = Mathf.Atan2(yawDir.x, yawDir.z) * Mathf.Rad2Deg;
                 e.Net.Health.Value = Mathf.Max(0f, e.Health);
@@ -1811,9 +1848,10 @@ namespace Offgrid.Game
             {
                 _waveActive = false;
                 _wavesCleared++;
-                PushEventAll(new NetEvent { Kind = "banner", Text = "WAVE " + _wave + " CLEARED" });
-                if (_matchMode == GameMode.CoopZombieSurvival)
+                PushEventAll(new NetEvent { Kind = "banner", Text = (horde ? "LEVEL " : "WAVE ") + _wave + " CLEARED" });
+                if (_matchMode == GameMode.CoopZombieSurvival || horde)
                 {
+                    // Downed players come back when the wave / level is cleared. In Zombie Horde this repeats with no final level.
                     foreach (KeyValuePair<ulong, SimPlayer> kv in _sim)
                     {
                         SimPlayer sp = kv.Value;
@@ -1826,7 +1864,7 @@ namespace Offgrid.Game
                             PushPlayerVars(sp);
                         }
                     }
-                    if (_wave >= CoopSurvivalWaves)
+                    if (_matchMode == GameMode.CoopZombieSurvival && _wave >= CoopSurvivalWaves)
                     {
                         EndMatch(true, -1, "All " + CoopSurvivalWaves + " waves survived.");
                         return;
@@ -1855,7 +1893,10 @@ namespace Offgrid.Game
         {
             EnemyDef def = FindEnemyByType((int)type);
             if (def == null) return;
-            bool rusher = _matchMode == GameMode.CoopZombieSurvival && type == EnemyType.ScoutDrone;
+            bool horde = _matchMode == GameMode.CoopZombieHorde;
+            // Co-op survival: scout drones rush the players. Zombie Horde: every zombie except the spitter is a melee rusher.
+            bool rusher = (_matchMode == GameMode.CoopZombieSurvival && type == EnemyType.ScoutDrone)
+                || (horde && CombatMath.IsZombieType(type) && type != EnemyType.ZombieSpitter);
             float halfW = _matchFieldW * 0.5f, halfD = _matchFieldD * 0.5f;
             float margin = Mathf.Min(0.8f, Mathf.Min(halfW, halfD) * 0.4f);
             Vector3 pos = Vector3.zero;
@@ -1872,9 +1913,20 @@ namespace Offgrid.Game
                 if (nearest == null || best >= 9f) break;
             }
 
-            float maxHealth = CombatMath.ScaledEnemyHealth(def, _wave, _matchDifficulty, _app.Catalog.Config);
-            float damage = CombatMath.ScaledEnemyDamage(def, _wave, _matchDifficulty, _app.Catalog.Config);
-            float speed = CombatMath.ScaledEnemySpeed(def, _wave);
+            float maxHealth, damage, speed;
+            if (horde)
+            {
+                // Endless scaling: health and damage have no cap, so every level is harder than the last.
+                maxHealth = CombatMath.HordeScaledHealth(def, _wave, _matchDifficulty, _app.Catalog.Config);
+                damage = CombatMath.HordeScaledDamage(def, _wave, _matchDifficulty, _app.Catalog.Config);
+                speed = CombatMath.HordeScaledSpeed(def, _wave);
+            }
+            else
+            {
+                maxHealth = CombatMath.ScaledEnemyHealth(def, _wave, _matchDifficulty, _app.Catalog.Config);
+                damage = CombatMath.ScaledEnemyDamage(def, _wave, _matchDifficulty, _app.Catalog.Config);
+                speed = CombatMath.ScaledEnemySpeed(def, _wave);
+            }
             pos.y = def.HoverHeight;
             _spawnedCounter++;
 
@@ -1895,7 +1947,7 @@ namespace Offgrid.Game
                 Net = ne, Def = def, Pos = pos, Health = maxHealth, MaxHealth = maxHealth, Speed = speed, Damage = damage,
                 HitRadius = CoopEnemyHitRadius(def), Rusher = rusher,
                 NextAttackAt = _matchElapsed + 0.9f, OrbitDir = (_spawnedCounter % 2 == 0) ? 1f : -1f, Phase = (_spawnedCounter % 7) * 0.45f,
-                Hover = rusher ? def.HoverHeight * 0.55f : def.HoverHeight
+                Hover = EnemyHover(def, rusher)
             });
         }
 

@@ -15,7 +15,7 @@ dotnet build Tools/CompileCheck/CompileCheck.csproj -c Release
 ```
 
 Last results (2026-12-21):
-* Core tests: **1253 checks passed, 0 failed**, exit code 0.
+* Core tests: **1469 checks passed, 0 failed**, exit code 0.
 * Stub compile: **exit code 0, 0 errors**.
 
 The core tests cover:
@@ -27,6 +27,7 @@ The core tests cover:
 * Case odds sum to 100% (Standard 10/35/35/15/5), one outcome per open, no case without stock, duplicate weapon -> coin compensation, history.
 * Save serialization/deserialization roundtrip, invalid data clamping, backup recovery.
 * Achievements, daily challenge progress/claim, mission tracker, combat math, zone capture, multiplayer score/zone verification helpers, full gameplay roundtrip.
+* Zombie Horde (`zombie_horde`): 4 zombie enemy defs, mode rules (co-op, endless, no timer, 4-player room cap), level composition for levels 1-40 (only zombies, level size, unlocks at levels 2/3/5), endless health/damage growth with no cap, speed limit, difficulty multipliers, rewards and duplicate-claim protection.
 
 ---
 
@@ -144,7 +145,7 @@ Do not mark 8-player support as complete until step 3 passes on eight physical d
 3. **8 players** (host + 7 clients), mixed iPhone and Android.
 
 ### Checklist per step
-- [ ] Host creates a room for each mode (TDM, FFA, Capture the Zone, Zombie Survival, Co-op Mission) with 5 x 5 and 8 x 8 fields.
+- [ ] Host creates a room for each mode (TDM, FFA, Capture the Zone, Zombie Survival, Zombie Horde, Co-op Mission) with 5 x 5 and 8 x 8 fields.
 - [ ] Discovery: clients see the room in NEARBY ROOMS and can join; STOP SEARCH stops listing.
 - [ ] Manual join: IP address and `ip:port` work; room code works for a discovered room; wrong address shows a clear error or timeout.
 - [ ] RECONNECT joins the last address again after leaving/failing.
@@ -155,7 +156,12 @@ Do not mark 8-player support as complete until step 3 passes on eight physical d
 - [ ] Target label: aim at a hostile player (TDM/Capture the Zone enemy, or any other player in Free For All) and a small label under the crosshair shows that player's name; aim at a teammate or empty space and the label hides; with two players close together the label matches the player named in `HIT <name>`.
 - [ ] Equipment (frag, EMP, smoke, shield, mine, heal) effects appear on every device.
 - [ ] Co-op modes: enemies appear and move on all devices; enemy deaths match the host; waves advance; results match.
-- [ ] Co-op target label (Zombie Survival and Co-op Mission): aim at an enemy drone and the small label under the crosshair shows that drone's name (for example `SCOUT DRONE`); aim at empty space or move the aim away and the label hides. Check this on the host and on a client device; when a drone is hit, the label matches the drone that explodes.
+- [ ] Co-op target label (Zombie Survival, Zombie Horde and Co-op Mission): aim at an enemy drone or zombie and the small label under the crosshair shows its name (for example `SCOUT DRONE` or `ZOMBIE WALKER`); aim at empty space or move the aim away and the label hides. Check this on the host and on a client device; when the enemy is hit, the label matches the enemy that explodes.
+- [ ] Zombie Horde room: select ZOMBIE HORDE on the host screen. The lobby shows `PLAYERS x / 4`. A 5th phone is refused with "The room is full (4 players)." Other modes still show `/ 8`.
+- [ ] Zombie Horde levels: HUD shows `ZOMBIE HORDE | LEVEL 1 | Zombies left k | Alive a/b` with no timer. Walkers walk to players and hit them in melee. Clearing the level shows `LEVEL 1 CLEARED`, then `LEVEL 2`. Check this on the host and on a client phone.
+- [ ] Zombie Horde unlocks: level 2 has runners (fast melee), level 3 has spitters (they stop at range and shoot green projectiles), level 5 has brutes (large, slow, high health).
+- [ ] Zombie Horde growth: each next level has more zombies and each zombie takes more hits and deals more damage than the level before. Record the wave list and health values at level 5 and level 10 to confirm.
+- [ ] Zombie Horde downed players: a downed player cannot shoot and returns with full health when a level is cleared. When all 4 players are down, the match ends. Results show rewards with no victory bonus and the best level is saved in the profile.
 - [ ] PvP modes: respawn after death works; match ends at the target score or when the round timer ends; results screen shows rewards on every player; rewards differ correctly for winners/losers and are claimed once.
 - [ ] Disconnect handling: turn off Wi-Fi on one client -> other players continue; the host removes the player; host leaving ends the session and clients show the failed/offline state without crashing.
 - [ ] After the match, MAIN MENU leaves the room; a new room can be hosted without restarting the app.
